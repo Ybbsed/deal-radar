@@ -15,30 +15,31 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-VINTED_BASE = "https://www.vinted.at"
-VINTED_API_CATALOG = f"{VINTED_BASE}/api/v2/catalog/items"
+VINTED_WEB_BASE = "https://www.vinted.at"
+# Vinted hat /api/v2/catalog/items abgeschaltet (404) und nutzt jetzt api.vinted.<tld>/svc-catalogue/items
+VINTED_API_ENDPOINTS = (
+    "https://api.vinted.at/svc-catalogue/items",
+    "https://www.vinted.at/api/v2/catalog/items",
+)
 
-VINTED_HEADERS = {
+VINTED_API_HEADERS = {
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "de-AT,de;q=0.9,en;q=0.8",
-    "Referer": f"{VINTED_BASE}/catalog",
-    "Origin": VINTED_BASE,
+    "Origin": VINTED_WEB_BASE,
+    "Referer": f"{VINTED_WEB_BASE}/catalog",
+    "Platform": "web",
+    "Locale": "de-AT",
+    "X-Next-App": "marketplace-web",
 }
 
 
 def _create_vinted_session(timeout_sec: float):
-    """
-    Nutzt bevorzugt curl_cffi (echter Chrome-TLS-Fingerprint gegen Cloudflare/Datadome).
-    Faellt auf httpx zurueck, falls curl_cffi noch nicht installiert ist.
-    """
     try:
         from curl_cffi import requests as cffi_requests
 
         return cffi_requests.Session(impersonate="chrome", timeout=timeout_sec), "curl_cffi"
     except ImportError:
-        logger.warning(
-            "curl_cffi nicht installiert (pip install curl_cffi) - nutze httpx-Fallback fuer Vinted."
-        )
+        logger.warning("curl_cffi nicht installiert - nutze httpx-Fallback fuer Vinted.")
         client = httpx.Client(
             headers={
                 "User-Agent": (
@@ -56,11 +57,8 @@ def _create_vinted_session(timeout_sec: float):
 
 class VintedAdapter(BasePlatformAdapter):
     """
-    Liest oeffentliche Inserate von vinted.at ueber die interne Katalog-API
-    (/api/v2/catalog/items) mit automatischem Session-Cookie-Warmup und Chrome-TLS-Impersonation.
-    - Unterstuetzt kommagetrennte `keywords` (splittet sauber, dedupliziert per external_id).
-    - Bei 401/403/429 wird einmalig ein frisches Session-Cookie geholt; blockt Cloudflare
-      weiterhin, wird sauber `status='blocked'` zurueckgegeben (kein Crash).
+    Liest oeffentliche Inserate von vinted.at ueber den aktuellen Katalog-Endpoint
+    (https://api.vinted.at/svc-catalogue/items) mit Session-Cookie-Warmup und Chrome-TLS-Impersonation.
     """
 
     platform_name = "vinted"
@@ -69,7 +67,7 @@ class VintedAdapter(BasePlatformAdapter):
         self,
         timeout_sec: float = 15.0,
         per_page: int = 24,
-        max_keywords_per_run: int = 8,
+        max_keywords_per_run: int = 6,
         request_delay_range: tuple[float, float] = (0.60, 1.25),
     ):
         self.timeout_sec = timeout_sec
@@ -92,24 +90,33 @@ class VintedAdapter(BasePlatformAdapter):
         return unique
 
     def _warmup_cookies(self, session: Any) -> bool:
-        try:
-            resp = session.get(f"{VINTED_BASE}/", headers={"Accept": "text/html,application/xhtml+xml"})
-            return getattr(resp, "status_code", 0) in (200, 301, 302, 304)
-        except Exception as exc:
-            logger.debug("Vinted Cookie-Warmup fehlgeschlagen: %s", exc)
-            return False
+        # Ein leichter Request auf www.vinted.at reicht, um die anonymen Session-/DataDome-Cookies zu erhalten
+        for path in ("/catalog", "/"):
+            try:
+                resp = session.get(
+                    f"{VINTED_WEB_BASE}{path}",
+                    headers={
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language": "de-AT,de;q=0.9,en;q=0.8",
+                    },
+                )
+                if getattr(resp, "status_code", 0) in (200, 301, 302, 304, 404):
+                    return True
+            except Exception as exc:
+                logger.debug("Vinted Cookie-Warmup (%s) fehlgeschlagen: %s", path, exc)
+        return False
 
     def _build_api_params(self, profile: "SearchProfile", keyword: str | None, page: int) -> dict[str, Any]:
         params: dict[str, Any] = {
             "page": page,
             "per_page": self.per_page,
             "order": "newest_first",
+            "currency": "EUR",
         }
-        # Falls eine direkte Vinted-Katalog-URL im Profil hinterlegt ist, deren Filter uebernehmen
         if profile.query_url and profile.query_url.strip():
             parsed = urlparse(profile.query_url.strip())
             for k, v in parse_qsl(parsed.query, keep_blank_values=True):
-                if k in ("catalog_ids[]", "catalog[]", "brand_ids[]", "status_ids[]", "search_text"):
+                if k in ("catalog_ids[]", "catalog[]", "catalog_ids", "brand_ids[]", "status_ids[]", "search_text"):
                     params[k] = v
 
         if keyword:
@@ -119,6 +126,34 @@ class VintedAdapter(BasePlatformAdapter):
         if profile.max_price is not None:
             params["price_to"] = int(profile.max_price)
         return params
+
+    def _query_catalog(self, session: Any, params: dict[str, Any]) -> tuple[int, dict[str, Any] | None, str]:
+        qs = urlencode(params, doseq=True)
+        last_status = 0
+        last_url = ""
+        for base in VINTED_API_ENDPOINTS:
+            url = f"{base}?{qs}"
+            last_url = url
+            resp = session.get(url, headers=VINTED_API_HEADERS)
+            status = int(getattr(resp, "status_code", 0))
+            last_status = status
+
+            if status == 401:
+                time.sleep(0.8)
+                self._warmup_cookies(session)
+                resp = session.get(url, headers=VINTED_API_HEADERS)
+                status = int(getattr(resp, "status_code", 0))
+                last_status = status
+
+            if status == 200:
+                try:
+                    return 200, resp.json(), url
+                except Exception:
+                    return 403, None, url
+            if status == 404:
+                continue  # Naechsten Endpoint testen
+            return status, None, url
+        return last_status, None, last_url
 
     def fetch_listings(
         self,
@@ -131,7 +166,6 @@ class VintedAdapter(BasePlatformAdapter):
         if not kw_list:
             keywords: list[str | None] = [None]
         else:
-            # Bei sehr vielen Keywords rotieren wir sanft pro Tick, um Cloudflare/Rate-Limits zu schonen
             if len(kw_list) > self.max_keywords_per_run and not is_baseline:
                 offset = (scan_tick * self.max_keywords_per_run) % len(kw_list)
                 rotated = kw_list[offset:] + kw_list[:offset]
@@ -151,16 +185,7 @@ class VintedAdapter(BasePlatformAdapter):
                     time.sleep(random.uniform(*self.request_delay_range))
 
                 params = self._build_api_params(profile, kw, page=1)
-                url = f"{VINTED_API_CATALOG}?{urlencode(params, doseq=True)}"
-                resp = session.get(url, headers=VINTED_HEADERS)
-                status_code = getattr(resp, "status_code", 0)
-
-                # Bei abgelaufenem Cookie 1x neu aufwaermen & wiederholen
-                if status_code == 401:
-                    time.sleep(1.0)
-                    self._warmup_cookies(session)
-                    resp = session.get(url, headers=VINTED_HEADERS)
-                    status_code = getattr(resp, "status_code", 0)
+                status_code, payload, used_url = self._query_catalog(session, params)
 
                 if status_code in (401, 403, 429):
                     return ScanResult(
@@ -169,37 +194,22 @@ class VintedAdapter(BasePlatformAdapter):
                         status="blocked",
                         error_message=f"Vinted HTTP {status_code} ({engine_name}) bei Keyword={kw!r}",
                     )
-                if status_code >= 400:
+                if status_code != 200 or payload is None:
                     return ScanResult(
                         listings=collected,
                         is_complete=False,
                         status="error",
-                        error_message=f"Vinted HTTP {status_code} bei Keyword={kw!r}",
+                        error_message=f"Vinted HTTP {status_code} bei {used_url}",
                     )
 
-                try:
-                    payload = resp.json()
-                except Exception:
-                    return ScanResult(
-                        listings=collected,
-                        is_complete=False,
-                        status="blocked",
-                        error_message="Vinted lieferte kein JSON (vermutlich Cloudflare-Challenge).",
-                    )
-
-                items = payload.get("items") or []
+                items = payload.get("items") or payload.get("catalog_items") or []
                 for raw_item in items:
                     parsed = self._convert_item(raw_item)
                     if parsed and parsed.external_id not in seen_ids:
                         seen_ids.add(parsed.external_id)
                         collected.append(parsed)
 
-            return ScanResult(
-                listings=collected,
-                # Bei Vinted-Teilscans (Seite 1 / Keyword-Rotation) lieber nicht aggressiv sold-markieren
-                is_complete=False,
-                status="ok",
-            )
+            return ScanResult(listings=collected, is_complete=False, status="ok")
 
         except Exception as exc:
             logger.warning("Vinted-Fehler fuer Profil #%s (%s): %s", profile.id, engine_name, exc)
@@ -229,9 +239,9 @@ class VintedAdapter(BasePlatformAdapter):
         if raw_url.startswith("http"):
             url = raw_url
         elif raw_url:
-            url = f"{VINTED_BASE}/{raw_url.lstrip('/')}"
+            url = f"{VINTED_WEB_BASE}/{raw_url.lstrip('/')}"
         else:
-            url = f"{VINTED_BASE}/items/{ext_id}"
+            url = f"{VINTED_WEB_BASE}/items/{ext_id}"
 
         photo = item.get("photo") or {}
         image_url = photo.get("url") or photo.get("full_size_url")
@@ -279,7 +289,6 @@ class VintedAdapter(BasePlatformAdapter):
 
     @staticmethod
     def _extract_price(item: dict[str, Any]) -> float | None:
-        # Neuere Vinted API: {"price": {"amount": "15.0", "currency_code": "EUR"}} oder "total_item_price"
         for key in ("price", "total_item_price", "price_numeric"):
             val = item.get(key)
             if isinstance(val, dict):
