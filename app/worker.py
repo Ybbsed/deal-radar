@@ -21,7 +21,12 @@ from app.scoring import calculate_deal_score, refresh_db_medians, resolve_refere
 logger = logging.getLogger(__name__)
 
 SOLD_MISSED_SCANS_THRESHOLD = 3
-MAX_DETAIL_FETCHES_PER_PROFILE = 15
+MAX_DETAIL_FETCHES_PER_PROFILE = 8
+
+
+def _chunked(seq: list, size: int = 500):
+    for i in range(0, len(seq), size):
+        yield seq[i : i + size]
 
 
 def compute_content_hash(external_id: str, price: float, title: str) -> str:
@@ -137,21 +142,34 @@ def scan_profile(
 
         filtered_items = [item for item in scan_result.listings if passes_profile_filters(profile, item)]
         found_count = len(filtered_items)
-        seen_external_ids: set[str] = set()
+        seen_external_ids: set[str] = {item.external_id for item in filtered_items}
 
-        for raw in filtered_items:
-            seen_external_ids.add(raw.external_id)
-            content_hash = compute_content_hash(raw.external_id, raw.price, raw.title)
-
-            existing = db.scalar(
+        # PERFORMANCE-FIX (wichtig fuer GitHub Actions US -> Neon EU Latenz!):
+        # Alle bereits bekannten Inserate in EINEM Batch-SELECT statt N Einzel-Queries laden.
+        existing_map: dict[str, Listing] = {}
+        all_ext_ids = list(seen_external_ids)
+        for chunk in _chunked(all_ext_ids, 500):
+            rows = db.scalars(
                 select(Listing).where(
-                    Listing.platform == raw.platform,
-                    Listing.external_id == raw.external_id,
+                    Listing.platform == profile.platform,
+                    Listing.external_id.in_(chunk),
                 )
             )
+            for row in rows:
+                existing_map[row.external_id] = row
+
+        newly_created: list[tuple[Listing, object]] = []
+
+        for raw in filtered_items:
+            content_hash = compute_content_hash(raw.external_id, raw.price, raw.title)
+            existing = existing_map.get(raw.external_id)
 
             if existing is None:
-                if not is_baseline and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
+                if (
+                    not is_baseline
+                    and not raw.description_short
+                    and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE
+                ):
                     enriched = adapter.fetch_detail(raw)
                     detail_fetches += 1
                 else:
@@ -192,14 +210,9 @@ def scan_profile(
                     last_seen_at=now,
                 )
                 db.add(listing)
-                db.flush()
-                db.add(PriceHistory(listing_id=listing.id, price=listing.price, recorded_at=now))
+                existing_map[raw.external_id] = listing
+                newly_created.append((listing, score_info))
                 new_count += 1
-
-                if not is_baseline or profile.platform.lower() == "mock":
-                    msg_id = notifier.notify_new_deal(profile, listing, score_info)
-                    if msg_id:
-                        listing.discord_message_id = msg_id
             else:
                 existing.last_seen_at = now
                 existing.missed_scans = 0
@@ -212,7 +225,7 @@ def scan_profile(
                 hash_changed = existing.content_hash != content_hash
 
                 if price_changed or hash_changed:
-                    if detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
+                    if not raw.description_short and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
                         enriched = adapter.fetch_detail(raw)
                         detail_fetches += 1
                     else:
@@ -248,6 +261,16 @@ def scan_profile(
 
                     if price_changed and existing.price < old_price:
                         notifier.notify_price_drop(profile, existing, old_price, score_info)
+
+        # Alle neuen Listings in EINEM Flush speichern -> IDs fuer PriceHistory verfuegbar
+        if newly_created:
+            db.flush()
+            for listing, score_info in newly_created:
+                db.add(PriceHistory(listing_id=listing.id, price=listing.price, recorded_at=now))
+                if not is_baseline or profile.platform.lower() == "mock":
+                    msg_id = notifier.notify_new_deal(profile, listing, score_info)
+                    if msg_id:
+                        listing.discord_message_id = msg_id
 
         if scan_result.is_complete and not is_baseline:
             active_listings = list(

@@ -8,6 +8,10 @@ from pathlib import Path
 WHITELIST_PATH = Path(__file__).resolve().parent / "book_whitelist.json"
 
 # Globale Ausschluss-Regeln fuer ALLE Profile (Wortgrenzen-sicher):
+# 1) Tausch-Angebote (ohne "kein Umtausch" / "Austausch" zu blockieren)
+# 2) Briefmarken, Schwarzdrucke & Sammlermuenzen
+# 3) Gewerbliche Reparatur-/Service-/Ankauf-Werbeanzeigen
+# 4) Schallplatten / Vinyl / Langspielplatten / Musikkassetten
 GLOBAL_EXCLUDE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"(?<!um)(?<!aus)(?<!ein)\b("
@@ -33,6 +37,21 @@ GLOBAL_EXCLUDE_PATTERNS: tuple[re.Pattern[str], ...] = (
         r")\b",
         re.IGNORECASE,
     ),
+    re.compile(
+        r"\b("
+        r"schallplatte\w*|vinyl\w*|langspielplatte\w*|doppel-?lp|"
+        r"musikkassette\w*|tonband\w*|audiokassette\w*|musik-?cd\w*"
+        r")\b",
+        re.IGNORECASE,
+    ),
+)
+
+POKEMON_RE = re.compile(
+    r"\b("
+    r"pokemon\w*|pokémon\w*|pokemn|pokemo|pockemon|pikachu|glurak|glumanda|"
+    r"bisasam|schiggy|evoli|mewtu|gengar|pokeball|pokéball|heartgold|soulsilver"
+    r")\b",
+    re.IGNORECASE,
 )
 
 POKEMON_TECH_PATTERN = re.compile(
@@ -50,7 +69,23 @@ POKEMON_TECH_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# Harte Relevanz-Anker pro Profilname (Substrings, case-insensitiv) gegen Willhaben-Volltext-Beifang
+# Gaming-Relevanz-Anker: verhindert, dass fachfremder Beifang (z. B. LP/Vinyl, Buecher, Moebel)
+# im Gaming-Channel landet.
+GAMING_RE = re.compile(
+    r"\b("
+    r"nintendo|playstation|playstaton|ps2|ps3|ps4|ps5|psp|ps\s*vita|vita|"
+    r"xbox|gamecube|game\s*cube|gameboy|game\s*boy|gamboy|gba|gbc|"
+    r"nds|3ds|2ds|ds\s*lite|dsi|wii|wii\s*u|switch|swich|"
+    r"zelda|mario|luigi|kirby|donkey\s*kong|metroid|fire\s*emblem|pokemon|pokémon|"
+    r"animal\s*crossing|splatoon|smash\s*bros|final\s*fantasy|resident\s*evil|"
+    r"metal\s*gear|silent\s*hill|god\s*of\s*war|halo|forza|gta|"
+    r"konsole\w*|handheld\w*|controller\w*|dualshock|joy[\s\-]?con|"
+    r"videospiel\w*|computerspiel\w*|konsolenspiel\w*|gaming|"
+    r"spiele\s*(sammlung|konvolut|paket|bundle|set)|spielesammlung|spielekonvolut|spielepaket"
+    r")\b",
+    re.IGNORECASE,
+)
+
 STEPHEN_KING_RE = re.compile(r"\b(stephen\s+king|steven\s+king|stefen\s+king|richard\s+bachman|king)\b", re.IGNORECASE)
 MANGA_RE = re.compile(
     r"\b(manga\w*|one\s*piece|berserk|naruto|bleach|dragon\s*ball|akira|vagabond|"
@@ -105,15 +140,16 @@ def matches_profile_relevance(
     title: str,
     description_short: str | None = None,
 ) -> bool:
-    """
-    Stellt sicher, dass Willhabens lockere Volltextsuche keinen fachfremden Muell
-    (z. B. Esoterik-Buch oder random Biografie in Stephen King / Manga / Bestseller)
-    durchlaesst.
-    """
     pname = (profile_name or "").lower()
     cat = (category or "").lower()
     haystack = f"{title} {description_short or ''}"
 
+    if cat == "pokemon_tech":
+        return bool(POKEMON_RE.search(haystack)) and bool(POKEMON_TECH_PATTERN.search(haystack))
+    if cat == "pokemon":
+        return bool(POKEMON_RE.search(haystack))
+    if cat == "gaming":
+        return bool(GAMING_RE.search(haystack))
     if "stephen king" in pname:
         return bool(STEPHEN_KING_RE.search(haystack))
     if "manga" in pname:
