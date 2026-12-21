@@ -34,8 +34,12 @@ BOOK_JUNK_EXCLUDES: list[str] = [
     "kalender", "zeitschrift", "magazin",
 ]
 
+AUCTION_EXCLUDES: list[str] = [
+    "schrott", "defekt", "bastler", "ersatzteil", "leer", "leerkarton", "ohne inhalt",
+]
+
 BASE_PROFILES = [
-    # --- POKEMON: SPIELE / KONSOLEN / TECHNIK ---
+    # --- POKEMON ---
     {
         "name": "Pokémon Spiele, Konsolen & Technik",
         "category": "pokemon_tech",
@@ -50,7 +54,6 @@ BASE_PROFILES = [
         "max_price": 150.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_POKEMON",
     },
-    # --- POKEMON: ALLGEMEIN, MISSPELLS & SPIELZEUG ---
     {
         "name": "Pokémon Spiele & Misspells",
         "category": "pokemon",
@@ -61,7 +64,7 @@ BASE_PROFILES = [
         "max_price": 120.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_POKEMON",
     },
-    # --- NINTENDO DS / 3DS (< 10 EUR Schnapper) ---
+    # --- GAMING ---
     {
         "name": "Nintendo DS / 3DS Spiele (< 10€)",
         "category": "gaming",
@@ -75,7 +78,6 @@ BASE_PROFILES = [
         "max_price": 10.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
-    # --- KONSOLEN ---
     {
         "name": "Konsolen (PS3/PS2/Xbox/Nintendo ab GC/Switch)",
         "category": "gaming",
@@ -93,7 +95,6 @@ BASE_PROFILES = [
         "max_price": 200.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
-    # --- HANDHELDS ---
     {
         "name": "Handhelds (GameBoy, DS, 3DS, PSP, Vita)",
         "category": "gaming",
@@ -107,7 +108,6 @@ BASE_PROFILES = [
         "max_price": 150.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
-    # --- GAMING KONVOLUTE ---
     {
         "name": "Gaming Sammlungen & Konvolute",
         "category": "gaming",
@@ -121,7 +121,6 @@ BASE_PROFILES = [
         "max_price": 300.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
-    # --- CONTROLLER & ZUBEHOER ---
     {
         "name": "Original Controller & Zubehör",
         "category": "gaming",
@@ -132,7 +131,7 @@ BASE_PROFILES = [
         "max_price": 45.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
-    # --- HOME-SERVER & OFFICE MINI-PCS (Proxmox / Docker / NAS) ---
+    # --- HOME-SERVER & PC UPGRADES ---
     {
         "name": "Home-Server & Office Mini-PCs",
         "category": "homeserver",
@@ -151,7 +150,6 @@ BASE_PROFILES = [
         "max_price": 250.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_TECH",
     },
-    # --- PC HARDWARE UPGRADES (strikt ueber i9-9900K + RTX 2080 Ti + 32GB + 1.6TB -> KEINE Downgrades!) ---
     {
         "name": "PC Hardware Schnapper",
         "category": "tech",
@@ -171,7 +169,7 @@ BASE_PROFILES = [
         "is_active_override": True,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_TECH",
     },
-    # --- STEPHEN KING ---
+    # --- BUECHER & MANGA ---
     {
         "name": "Stephen King Pakete & Sammlungen",
         "category": "books",
@@ -185,7 +183,6 @@ BASE_PROFILES = [
         "max_price": 80.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
     },
-    # --- MANGA ---
     {
         "name": "Manga Sammlungen & One Piece",
         "category": "books",
@@ -196,7 +193,6 @@ BASE_PROFILES = [
         "max_price": 200.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
     },
-    # --- GEFRAGTE BUECHER / GOODREADS-WHITELIST (wird gegen app/book_whitelist.json geprueft!) ---
     {
         "name": "Gefragte Bücher & Bestseller (Whitelist)",
         "category": "books",
@@ -224,10 +220,79 @@ BASE_PROFILES = [
         "max_price": 100.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BLURAY",
     },
+    # ==========================================================================
+    # AUKTIONEN & LIQUIDIERUNGEN (Eigener Tab /auctions + DISCORD_WEBHOOK_AUCTIONS)
+    # ==========================================================================
+    {
+        "name": "Aurena Liquidierungen: IT, Mini-PCs & Elektronik",
+        "category": "auctions",
+        "platforms": ["aurena"],
+        "keywords": "laptop,notebook,pc,thinkpad,optiplex,apple,macbook,monitor,server,nas,playstation,nintendo",
+        "exclude_keywords": AUCTION_EXCLUDES,
+        "min_price": 10.0,
+        "max_price": 600.0,
+        "scan_interval_min": 20,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_AUCTIONS",
+    },
+    {
+        "name": "Aurena Liquidierungen: Restposten, Werkzeug & Flipping-Lose",
+        "category": "auctions",
+        "platforms": ["aurena"],
+        "keywords": "restposten,konvolut,makita,bosch,milwaukee,lego,pokemon,kamera,fahrrad,palette",
+        "exclude_keywords": AUCTION_EXCLUDES,
+        "min_price": 10.0,
+        "max_price": 600.0,
+        "scan_interval_min": 20,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_AUCTIONS",
+    },
+    {
+        "name": "Karner & Dechow: Konkurs-IT, Technik & Werkzeuge",
+        "category": "auctions",
+        "platforms": ["karner_dechow"],
+        "keywords": "laptop,pc,computer,server,apple,werkzeug,makita,restposten,konvolut",
+        "exclude_keywords": AUCTION_EXCLUDES,
+        "min_price": 10.0,
+        "max_price": 600.0,
+        "scan_interval_min": 30,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_AUCTIONS",
+    },
+    {
+        "name": "Dorotheum Online: Technik, Uhren & Sammler-Lose",
+        "category": "auctions",
+        "platforms": ["dorotheum"],
+        "keywords": "kamera,leica,apple,macbook,uhr,seiko,tissot,lego,konsole,münze",
+        "exclude_keywords": AUCTION_EXCLUDES,
+        "min_price": 20.0,
+        "max_price": 600.0,
+        "scan_interval_min": 30,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_AUCTIONS",
+    },
+    {
+        "name": "Justiz-Auktion (0% Aufgeld!): IT, Gaming & Elektronik",
+        "category": "auctions",
+        "platforms": ["justiz_auktion"],
+        "keywords": "playstation,nintendo,switch,laptop,macbook,iphone,grafikkarte,pc,makita",
+        "exclude_keywords": AUCTION_EXCLUDES,
+        "min_price": 10.0,
+        "max_price": 500.0,
+        "scan_interval_min": 30,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_AUCTIONS",
+    },
+    {
+        "name": "Zoll-Auktion (0% Aufgeld!): Behörden-IT, Mini-PCs & Technik",
+        "category": "auctions",
+        "platforms": ["zoll_auktion"],
+        "keywords": "thinkcentre,optiplex,elitedesk,thinkpad,notebook,laptop,apple,nintendo,werkzeug",
+        "exclude_keywords": AUCTION_EXCLUDES,
+        "min_price": 10.0,
+        "max_price": 500.0,
+        "scan_interval_min": 30,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_AUCTIONS",
+    },
 ]
 
 
-def seed_production_profiles(activate_vinted: bool = False) -> int:
+def seed_production_profiles(activate_vinted: bool = True) -> int:
     init_db()
     with SessionLocal() as db:
         deleted = db.execute(delete(SearchProfile)).rowcount
@@ -238,8 +303,10 @@ def seed_production_profiles(activate_vinted: bool = False) -> int:
             for platform in item["platforms"]:
                 if "is_active_override" in item:
                     is_active = bool(item["is_active_override"])
+                elif platform == "vinted":
+                    is_active = activate_vinted
                 else:
-                    is_active = True if platform != "vinted" else activate_vinted
+                    is_active = True
                 profile = SearchProfile(
                     name=f"{item['name']} ({platform.capitalize()})",
                     category=item["category"],
@@ -249,7 +316,7 @@ def seed_production_profiles(activate_vinted: bool = False) -> int:
                     min_price=item.get("min_price"),
                     max_price=item["max_price"],
                     reference_source="db_median",
-                    scan_interval_min=15,
+                    scan_interval_min=int(item.get("scan_interval_min", 15)),
                     is_active=is_active,
                     discord_webhook_env_key=item["discord_webhook_env_key"],
                     min_score_for_alert=70,
@@ -257,10 +324,10 @@ def seed_production_profiles(activate_vinted: bool = False) -> int:
                 db.add(profile)
                 count += 1
         db.commit()
-        logger.info("ERFOLG: %d Suchprofile sauber in UTF-8 eingetragen.", count)
+        logger.info("ERFOLG: %d Suchprofile eingetragen (Vinted=%s, Auktionen=aktiv).", count, "aktiv" if activate_vinted else "pausiert")
         return count
 
 
 if __name__ == "__main__":
     configure_logging()
-    seed_production_profiles(activate_vinted=False)
+    seed_production_profiles(activate_vinted=True)

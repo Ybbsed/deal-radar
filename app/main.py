@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import mean, median
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import desc, select
+from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.adapters import AUCTION_PLATFORMS
 from app.archive import load_archive_period
 from app.config import configure_logging, get_settings
 from app.database import get_db, init_db
@@ -23,7 +25,7 @@ logger = logging.getLogger(__name__)
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-app = FastAPI(title="AT-Deal-Radar Dashboard", version="0.3.0")
+app = FastAPI(title="Deal-Radar Dashboard", version="0.4.0")
 
 CATEGORY_LABELS: dict[str, str] = {
     "all": "Alle",
@@ -48,6 +50,37 @@ CATEGORY_TAB_ORDER: tuple[str, ...] = (
     "bluray",
     "sonstiges",
 )
+
+AUCTION_PLATFORM_LABELS: dict[str, str] = {
+    "aurena": "Aurena.at",
+    "karner_dechow": "Karner & Dechow",
+    "dorotheum": "Dorotheum",
+    "justiz_auktion": "Justiz-Auktion (0%)",
+    "zoll_auktion": "Zoll-Auktion (0%)",
+}
+
+
+def _format_time_left(ends_at: datetime | None) -> dict[str, str | int | None]:
+    if ends_at is None:
+        return {"label": "Ende k. A.", "urgency": "none", "minutes": None}
+    now = datetime.now(timezone.utc)
+    end_utc = ends_at if ends_at.tzinfo else ends_at.replace(tzinfo=timezone.utc)
+    mins = int((end_utc - now).total_seconds() // 60)
+    if mins <= 0:
+        return {"label": "Beendet", "urgency": "ended", "minutes": mins}
+    if mins < 60:
+        return {"label": f"{mins} Min", "urgency": "hot", "minutes": mins}
+    hours, rem_m = divmod(mins, 60)
+    if hours < 2:
+        return {"label": f"{hours}h {rem_m:02d}m", "urgency": "hot", "minutes": mins}
+    if hours < 24:
+        return {"label": f"{hours}h {rem_m:02d}m", "urgency": "soon", "minutes": mins}
+    days, rem_h = divmod(hours, 24)
+    return {"label": f"{days}T {rem_h}h", "urgency": "normal", "minutes": mins}
+
+
+templates.env.globals["format_time_left"] = _format_time_left
+templates.env.globals["auction_platform_labels"] = AUCTION_PLATFORM_LABELS
 
 
 @app.on_event("startup")
@@ -79,11 +112,14 @@ def _build_category_tabs(db_categories: set[str]) -> list[dict[str, str]]:
         if key != "all" and key in db_categories:
             ordered.append(key)
     for extra in sorted(db_categories):
-        if extra not in ordered:
+        if extra not in ordered and extra != "auctions":
             ordered.append(extra)
     return [{"key": k, "label": CATEGORY_LABELS.get(k, k.capitalize())} for k in ordered]
 
 
+# ------------------------------------------------------------------
+# View 1: Live-Deals (Kleinanzeigen: Willhaben & Vinted)
+# ------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 def live_deals_view(
     request: Request,
@@ -99,6 +135,7 @@ def live_deals_view(
         select(Listing)
         .join(SearchProfile, Listing.profile_id == SearchProfile.id)
         .options(selectinload(Listing.profile))
+        .where(Listing.is_auction.is_(False))
     )
 
     if category and category != "all":
@@ -123,9 +160,13 @@ def live_deals_view(
         db.scalars(stmt.order_by(desc(Listing.deal_score), desc(Listing.first_seen_at)).limit(150))
     )
 
-    db_categories = set(db.scalars(select(SearchProfile.category)))
+    db_categories = set(
+        db.scalars(select(SearchProfile.category).where(SearchProfile.category != "auctions"))
+    )
     category_tabs = _build_category_tabs(db_categories)
-    platforms = sorted(set(db.scalars(select(SearchProfile.platform))))
+    platforms = sorted(
+        p for p in set(db.scalars(select(SearchProfile.platform))) if p not in AUCTION_PLATFORMS
+    )
 
     settings = get_settings()
     return templates.TemplateResponse(
@@ -151,11 +192,106 @@ def live_deals_view(
     )
 
 
+# ------------------------------------------------------------------
+# View 2: Eigener Tab — Auktionen & Liquidierungen (Flipping-Radar)
+# ------------------------------------------------------------------
+@app.get("/auctions", response_class=HTMLResponse)
+def auctions_view(
+    request: Request,
+    platform: str = Query(default="all"),
+    status: str = Query(default="active"),
+    sort_by: str = Query(default="ending_soon"),
+    location_q: str = Query(default=""),
+    max_effective_price: str | None = Query(default=None),
+    only_zero_fee: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    stmt = (
+        select(Listing)
+        .join(SearchProfile, Listing.profile_id == SearchProfile.id)
+        .options(selectinload(Listing.profile))
+        .where(or_(Listing.is_auction.is_(True), SearchProfile.category == "auctions"))
+    )
+
+    if platform and platform != "all":
+        stmt = stmt.where(Listing.platform == platform)
+    if status and status != "all":
+        stmt = stmt.where(Listing.status == status)
+    if location_q and location_q.strip():
+        like = f"%{location_q.strip()}%"
+        stmt = stmt.where(or_(Listing.location.ilike(like), Listing.title.ilike(like)))
+
+    max_eff = _parse_float(max_effective_price)
+    if max_eff is not None:
+        stmt = stmt.where(func.coalesce(Listing.effective_price, Listing.price) <= max_eff)
+
+    if only_zero_fee == "1":
+        stmt = stmt.where(
+            func.coalesce(Listing.buyer_premium_pct, 0.0) == 0.0,
+            func.coalesce(Listing.vat_pct, 0.0) == 0.0,
+        )
+
+    if sort_by == "lowest_effective":
+        stmt = stmt.order_by(asc(func.coalesce(Listing.effective_price, Listing.price)), desc(Listing.first_seen_at))
+    elif sort_by == "highest_score":
+        stmt = stmt.order_by(desc(Listing.deal_score), desc(Listing.first_seen_at))
+    elif sort_by == "newest":
+        stmt = stmt.order_by(desc(Listing.first_seen_at))
+    else:
+        # Default: Endet bald zuerst (NULLs ganz nach hinten)
+        stmt = stmt.order_by(Listing.ends_at.is_(None), asc(Listing.ends_at), desc(Listing.deal_score))
+
+    listings = list(db.scalars(stmt.limit(150)))
+
+    now = datetime.now(timezone.utc)
+    hot_count = 0
+    zero_fee_count = 0
+    for item in listings:
+        t_info = _format_time_left(item.ends_at)
+        if t_info["urgency"] == "hot":
+            hot_count += 1
+        if (item.buyer_premium_pct or 0.0) == 0.0 and (item.vat_pct or 0.0) == 0.0:
+            zero_fee_count += 1
+
+    auction_platforms = sorted(
+        set(AUCTION_PLATFORMS)
+        | set(
+            db.scalars(
+                select(SearchProfile.platform).where(SearchProfile.category == "auctions")
+            )
+        )
+    )
+
+    settings = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="auctions.html",
+        context={
+            "active_nav": "auctions",
+            "listings": listings,
+            "auction_platforms": auction_platforms,
+            "total_count": len(listings),
+            "hot_count": hot_count,
+            "zero_fee_count": zero_fee_count,
+            "alert_window_min": settings.auction_alert_minutes_before_end,
+            "filters": {
+                "platform": platform,
+                "status": status,
+                "sort_by": sort_by,
+                "location_q": location_q,
+                "max_effective_price": max_effective_price or "",
+                "only_zero_fee": only_zero_fee or "",
+            },
+        },
+    )
+
+
 @app.post("/api/listings/{listing_id}/status", response_class=HTMLResponse)
 def update_listing_status(
     request: Request,
     listing_id: int,
     new_status: str = Form(...),
+    card_type: str = Form("deal"),
     db: Session = Depends(get_db),
 ):
     if new_status not in ("active", "saved", "dismissed"):
@@ -171,13 +307,17 @@ def update_listing_status(
     db.commit()
     db.refresh(listing)
 
+    template_name = "partials/auction_card.html" if card_type == "auction" else "partials/deal_card.html"
     return templates.TemplateResponse(
         request=request,
-        name="partials/deal_card.html",
+        name=template_name,
         context={"item": listing},
     )
 
 
+# ------------------------------------------------------------------
+# View 3: Markt & Verkaufte Deals (Sold-Tracker + Archiv On-Demand)
+# ------------------------------------------------------------------
 @app.get("/market", response_class=HTMLResponse)
 def market_view(
     request: Request,
@@ -284,6 +424,9 @@ def load_archive_partial(
     )
 
 
+# ------------------------------------------------------------------
+# View 4: Preis-Historie
+# ------------------------------------------------------------------
 @app.get("/history", response_class=HTMLResponse)
 def price_history_view(
     request: Request,
@@ -342,6 +485,9 @@ def price_history_view(
     )
 
 
+# ------------------------------------------------------------------
+# View 5: Watchlists & System
+# ------------------------------------------------------------------
 @app.get("/watchlists", response_class=HTMLResponse)
 def watchlists_view(
     request: Request,
@@ -354,7 +500,7 @@ def watchlists_view(
             select(ScanLog)
             .options(selectinload(ScanLog.profile))
             .order_by(desc(ScanLog.created_at))
-            .limit(40)
+            .limit(50)
         )
     )
     settings = get_settings()
@@ -425,7 +571,7 @@ def update_watchlist_url(
         raise HTTPException(status_code=404, detail="Suchprofil nicht gefunden")
     profile.query_url = query_url.strip() or None
     db.commit()
-    return RedirectResponse(url="/watchlists?msg=Kategorie-URL+gespeichert", status_code=303)
+    return RedirectResponse(url="/watchlists?msg=Such-URL+gespeichert", status_code=303)
 
 
 @app.post("/watchlists/{profile_id}/toggle")

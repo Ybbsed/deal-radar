@@ -10,7 +10,14 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.adapters import GeizhalsAdapter, RawListing, ScanResult, get_platform_adapter
+from app.adapters import (
+    AUCTION_PLATFORMS,
+    GeizhalsAdapter,
+    RawListing,
+    ScanResult,
+    compute_effective_price,
+    get_platform_adapter,
+)
 from app.config import configure_logging, get_settings
 from app.database import SessionLocal, init_db
 from app.filters import matches_profile_excludes, matches_profile_relevance
@@ -48,15 +55,25 @@ def is_profile_due(profile: SearchProfile, now: datetime, jitter_ratio: float, f
 
 
 def passes_profile_filters(profile: SearchProfile, item: RawListing) -> bool:
-    if profile.min_price is not None and item.price < profile.min_price:
+    # Bei Auktionen gegen den realen Effektivpreis (inkl. Aufgeld + USt.) pruefen!
+    compare_price = item.effective_price if (item.is_auction and item.effective_price is not None) else item.price
+    if profile.min_price is not None and compare_price < profile.min_price:
         return False
-    if profile.max_price is not None and item.price > profile.max_price:
+    if profile.max_price is not None and compare_price > profile.max_price:
         return False
     if matches_profile_excludes(item.title, item.description_short, profile.exclude_keywords):
         return False
     if not matches_profile_relevance(profile.name, profile.category, item.title, item.description_short):
         return False
     return True
+
+
+def _is_auction_ending_soon(ends_at: datetime | None, now: datetime, window_minutes: int) -> bool:
+    if ends_at is None:
+        return False
+    end_utc = ends_at if ends_at.tzinfo else ends_at.replace(tzinfo=timezone.utc)
+    remaining_min = (end_utc - now).total_seconds() / 60.0
+    return 0.0 < remaining_min <= float(window_minutes)
 
 
 def _refresh_geizhals_reference_if_needed(db: Session, profile: SearchProfile) -> None:
@@ -99,9 +116,11 @@ def scan_profile(
 ) -> ScanLog:
     started = time.perf_counter()
     now = utcnow()
+    settings = get_settings()
     adapter = get_platform_adapter(profile.platform)
 
     is_baseline = profile.last_scanned_at is None
+    is_auction_platform = profile.platform.lower() in AUCTION_PLATFORMS
     previous_ok_scans = (
         db.scalar(
             select(func.count(ScanLog.id)).where(
@@ -144,8 +163,6 @@ def scan_profile(
         found_count = len(filtered_items)
         seen_external_ids: set[str] = {item.external_id for item in filtered_items}
 
-        # PERFORMANCE-FIX (wichtig fuer GitHub Actions US -> Neon EU Latenz!):
-        # Alle bereits bekannten Inserate in EINEM Batch-SELECT statt N Einzel-Queries laden.
         existing_map: dict[str, Listing] = {}
         all_ext_ids = list(seen_external_ids)
         for chunk in _chunked(all_ext_ids, 500):
@@ -163,6 +180,12 @@ def scan_profile(
         for raw in filtered_items:
             content_hash = compute_content_hash(raw.external_id, raw.price, raw.title)
             existing = existing_map.get(raw.external_id)
+            is_auc = bool(raw.is_auction or is_auction_platform)
+            eff_price = (
+                raw.effective_price
+                if raw.effective_price is not None
+                else (compute_effective_price(raw.price, raw.buyer_premium_pct, raw.vat_pct) if is_auc else raw.price)
+            )
 
             if existing is None:
                 if (
@@ -178,8 +201,9 @@ def scan_profile(
                 if enriched is not raw and not passes_profile_filters(profile, enriched):
                     continue
 
+                score_price = eff_price if is_auc else enriched.price
                 score_info = calculate_deal_score(
-                    price=enriched.price,
+                    price=score_price,
                     title=enriched.title,
                     description_short=enriched.description_short,
                     condition=enriched.condition,
@@ -202,6 +226,12 @@ def scan_profile(
                     shipping_available=bool(enriched.shipping_available),
                     url=enriched.url,
                     image_url=enriched.image_url,
+                    is_auction=is_auc,
+                    ends_at=enriched.ends_at,
+                    bid_count=enriched.bid_count,
+                    buyer_premium_pct=enriched.buyer_premium_pct,
+                    vat_pct=enriched.vat_pct,
+                    effective_price=eff_price if is_auc else None,
                     deal_score=score_info.score,
                     content_hash=content_hash,
                     status="active",
@@ -220,6 +250,17 @@ def scan_profile(
                     existing.status = "active"
                     existing.removed_at = None
                     existing.time_online_minutes = None
+
+                # Auktions-Metadaten laufend aktuell halten (Restzeit / Gebote)
+                if is_auc:
+                    existing.is_auction = True
+                    if raw.ends_at is not None:
+                        existing.ends_at = raw.ends_at
+                    if raw.bid_count is not None:
+                        existing.bid_count = raw.bid_count
+                    existing.buyer_premium_pct = raw.buyer_premium_pct
+                    existing.vat_pct = raw.vat_pct
+                    existing.effective_price = eff_price
 
                 price_changed = abs(existing.price - raw.price) > 0.001
                 hash_changed = existing.content_hash != content_hash
@@ -246,8 +287,9 @@ def scan_profile(
                     existing.image_url = enriched.image_url or existing.image_url
                     existing.content_hash = content_hash
 
+                    score_price = eff_price if is_auc else existing.price
                     score_info = calculate_deal_score(
-                        price=existing.price,
+                        price=score_price,
                         title=existing.title,
                         description_short=existing.description_short,
                         condition=existing.condition,
@@ -259,7 +301,8 @@ def scan_profile(
                     existing.deal_score = score_info.score
                     updated_count += 1
 
-                    if price_changed and existing.price < old_price:
+                    # Bei Kleinanzeigen: Preissenkungs-Alert. (Bei Auktionen steigen Gebote.)
+                    if not is_auc and price_changed and existing.price < old_price:
                         notifier.notify_price_drop(profile, existing, old_price, score_info)
 
         # Alle neuen Listings in EINEM Flush speichern -> IDs fuer PriceHistory verfuegbar
@@ -268,9 +311,75 @@ def scan_profile(
             for listing, score_info in newly_created:
                 db.add(PriceHistory(listing_id=listing.id, price=listing.price, recorded_at=now))
                 if not is_baseline or profile.platform.lower() == "mock":
-                    msg_id = notifier.notify_new_deal(profile, listing, score_info)
+                    if listing.is_auction:
+                        # Bei Auktionen mit bekanntem ends_at KEIN Startgebot-Spam Tage vorher!
+                        ending_soon = _is_auction_ending_soon(
+                            listing.ends_at, now, settings.auction_alert_minutes_before_end
+                        )
+                        if ending_soon or (
+                            listing.ends_at is None and listing.deal_score >= profile.min_score_for_alert
+                        ):
+                            msg_id = notifier.notify_auction_alert(
+                                profile, listing, score_info, is_ending_soon=ending_soon
+                            )
+                            if msg_id:
+                                listing.discord_message_id = msg_id
+                    else:
+                        msg_id = notifier.notify_new_deal(profile, listing, score_info)
+                        if msg_id:
+                            listing.discord_message_id = msg_id
+
+        # Last-Minute-Auktions-Check fuer bereits gespeicherte aktive Auktionen,
+        # die JETZT ins Endspurt-Fenster (<= 90 Min vor Schluss) rutschen!
+        if is_auction_platform and not is_baseline:
+            window_end = now + timedelta(minutes=settings.auction_alert_minutes_before_end)
+            ending_candidates = list(
+                db.scalars(
+                    select(Listing).where(
+                        Listing.profile_id == profile.id,
+                        Listing.is_auction.is_(True),
+                        Listing.status.in_(["active", "saved"]),
+                        Listing.discord_message_id.is_(None),
+                        Listing.ends_at.is_not(None),
+                        Listing.ends_at > now,
+                        Listing.ends_at <= window_end,
+                    )
+                )
+            )
+            for auc in ending_candidates:
+                eff = auc.effective_price if auc.effective_price is not None else auc.price
+                under_target = profile.target_price is not None and eff <= profile.target_price
+                if under_target or auc.deal_score >= profile.min_score_for_alert:
+                    sc = calculate_deal_score(
+                        price=eff,
+                        title=auc.title,
+                        description_short=auc.description_short,
+                        condition=auc.condition,
+                        reference_price=ref_price,
+                        reference_source=ref_source,
+                        first_seen_at=auc.first_seen_at,
+                        is_new=False,
+                    )
+                    msg_id = notifier.notify_auction_alert(profile, auc, sc, is_ending_soon=True)
                     if msg_id:
-                        listing.discord_message_id = msg_id
+                        auc.discord_message_id = msg_id
+
+            # Abgelaufene Auktionen sauber auf removed_or_sold setzen
+            expired = list(
+                db.scalars(
+                    select(Listing).where(
+                        Listing.profile_id == profile.id,
+                        Listing.is_auction.is_(True),
+                        Listing.status == "active",
+                        Listing.ends_at.is_not(None),
+                        Listing.ends_at < (now - timedelta(minutes=10)),
+                    )
+                )
+            )
+            for exp in expired:
+                exp.status = "removed_or_sold"
+                exp.removed_at = exp.ends_at or now
+                updated_count += 1
 
         if scan_result.is_complete and not is_baseline:
             active_listings = list(
@@ -294,12 +403,6 @@ def scan_profile(
                         )
                         item.time_online_minutes = max(1, int((now - fs).total_seconds() // 60))
                         updated_count += 1
-                        logger.info(
-                            "Sold-Tracker: Inserat '%s' nach %d missed_scans als removed_or_sold markiert (Online: %d Min).",
-                            item.title[:60],
-                            item.missed_scans,
-                            item.time_online_minutes,
-                        )
 
         profile.last_scanned_at = now
         db.flush()
@@ -309,8 +412,9 @@ def scan_profile(
             ref_price, ref_source = resolve_reference_price(db, profile)
             if ref_price is not None:
                 for listing in db.scalars(select(Listing).where(Listing.profile_id == profile.id)):
+                    sp = listing.effective_price if (listing.is_auction and listing.effective_price is not None) else listing.price
                     re_score = calculate_deal_score(
-                        price=listing.price,
+                        price=sp,
                         title=listing.title,
                         description_short=listing.description_short,
                         condition=listing.condition,
@@ -322,7 +426,7 @@ def scan_profile(
                     listing.deal_score = re_score.score
             if profile.platform.lower() != "mock":
                 logger.info(
-                    "Baseline-Scan fuer '%s' abgeschlossen (%d Inserate gespeichert; Discord-Alerts starten ab dem naechsten Delta-Scan).",
+                    "Baseline-Scan fuer '%s' abgeschlossen (%d Inserate gespeichert; Alerts ab naechstem Lauf).",
                     profile.name,
                     new_count,
                 )
@@ -392,23 +496,9 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
 def main() -> None:
     configure_logging()
     parser = argparse.ArgumentParser(description="AT-Deal-Radar zustandsloser Scan-Worker")
-    parser.add_argument(
-        "--run-once",
-        action="store_true",
-        default=True,
-        help="Fuehrt genau einen Scan-Durchlauf ueber alle faelligen Profile aus (Standard fuer GitHub Actions).",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="Ignoriert scan_interval_min/Jitter und scannt alle aktiven Profile sofort.",
-    )
-    parser.add_argument(
-        "--profile-id",
-        type=int,
-        default=None,
-        help="Optional: nur ein einzelnes Suchprofil nach ID scannen.",
-    )
+    parser.add_argument("--run-once", action="store_true", default=True)
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--profile-id", type=int, default=None)
     args = parser.parse_args()
 
     logs = run_once(force=args.force, profile_id=args.profile_id)

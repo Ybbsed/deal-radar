@@ -32,7 +32,7 @@ jobs:
       - name: Abhaengigkeiten installieren
         run: pip install -r requirements.txt
 
-      - name: Datenbankschema sicherstellen
+      - name: Datenbankschema & Migrationen sicherstellen
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m app.database
@@ -48,8 +48,10 @@ jobs:
           DISCORD_WEBHOOK_SONSTIGES: ${{ secrets.DISCORD_WEBHOOK_SONSTIGES }}
           DISCORD_WEBHOOK_BLURAY: ${{ secrets.DISCORD_WEBHOOK_BLURAY }}
           DISCORD_WEBHOOK_BOOKS: ${{ secrets.DISCORD_WEBHOOK_BOOKS }}
+          DISCORD_WEBHOOK_AUCTIONS: ${{ secrets.DISCORD_WEBHOOK_AUCTIONS }}
           DISCORD_TOP_DEAL_SCORE: "80"
           DISCORD_PRICE_DROP_MIN_PCT: "10"
+          AUCTION_ALERT_MINUTES_BEFORE_END: "90"
           LOG_LEVEL: "INFO"
         run: |
           if [ "${{ github.event.inputs.force_scan }}" = "true" ]; then

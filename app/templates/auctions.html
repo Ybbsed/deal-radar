@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold tracking-tight">Auktionen &amp; Liquidierungen</h1>
+    <p class="text-sm text-slate-400">
+      Insolvenzen, Behörden-IT &amp; Konkurs-Lose mit Effektivpreis-Rechner (Aufgeld + USt.) · Last-Minute-Alert: {{ alert_window_min }} Min vor Schluss
+    </p>
+  </div>
+  <form method="post" action="/api/scan/run">
+    <button type="submit" class="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-sm font-medium text-white transition">
+      Auktionen jetzt scannen
+    </button>
+  </form>
+</div>
+
+<!-- KPI-Leiste -->
+<div class="grid grid-cols-3 gap-4 mb-6">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs text-slate-400">Aktive Lose (gefiltert)</div>
+    <div class="text-2xl font-bold text-slate-100 mt-1">{{ total_count }}</div>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs text-slate-400">Enden in &lt; 2 Stunden</div>
+    <div class="text-2xl font-bold text-rose-400 mt-1">{{ hot_count }}</div>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs text-slate-400">0 % Gebühren (Justiz / Zoll)</div>
+    <div class="text-2xl font-bold text-emerald-400 mt-1">{{ zero_fee_count }}</div>
+  </div>
+</div>
+
+<!-- Plattform-Schnellfilter -->
+<div class="flex flex-wrap gap-2 mb-5">
+  <a href="/auctions?platform=all&status={{ filters.status }}&sort_by={{ filters.sort_by }}"
+     class="px-3.5 py-1.5 rounded-lg text-xs font-medium border transition {{ 'bg-violet-500/20 border-violet-500/40 text-violet-200' if filters.platform == 'all' else 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' }}">
+    Alle Auktionshäuser
+  </a>
+  {% for plat in auction_platforms %}
+    <a href="/auctions?platform={{ plat }}&status={{ filters.status }}&sort_by={{ filters.sort_by }}"
+       class="px-3.5 py-1.5 rounded-lg text-xs font-medium border transition {{ 'bg-violet-500/20 border-violet-500/40 text-violet-200' if filters.platform == plat else 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' }}">
+      {{ auction_platform_labels.get(plat, plat) }}
+    </a>
+  {% endfor %}
+</div>
+
+<!-- Detail-Filter -->
+<form method="get" action="/auctions" class="grid grid-cols-2 sm:grid-cols-6 gap-3 bg-slate-900 border border-slate-800 p-4 rounded-xl mb-6 text-sm">
+  <input type="hidden" name="platform" value="{{ filters.platform }}" />
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Sortierung</label>
+    <select name="sort_by" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
+      <option value="ending_soon" {{ 'selected' if filters.sort_by == 'ending_soon' }}>Endet bald zuerst</option>
+      <option value="lowest_effective" {{ 'selected' if filters.sort_by == 'lowest_effective' }}>Niedrigster Effektivpreis</option>
+      <option value="highest_score" {{ 'selected' if filters.sort_by == 'highest_score' }}>Höchster Deal-Score</option>
+      <option value="newest" {{ 'selected' if filters.sort_by == 'newest' }}>Neueste Lose</option>
+    </select>
+  </div>
+
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Status</label>
+    <select name="status" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
+      <option value="active" {{ 'selected' if filters.status == 'active' }}>Laufend</option>
+      <option value="saved" {{ 'selected' if filters.status == 'saved' }}>Beobachtet</option>
+      <option value="dismissed" {{ 'selected' if filters.status == 'dismissed' }}>Ausgeblendet</option>
+      <option value="removed_or_sold" {{ 'selected' if filters.status == 'removed_or_sold' }}>Beendet</option>
+      <option value="all" {{ 'selected' if filters.status == 'all' }}>Alle</option>
+    </select>
+  </div>
+
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Max. Effektivpreis (€)</label>
+    <input type="number" step="10" name="max_effective_price" value="{{ filters.max_effective_price }}" placeholder="z. B. 250"
+           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+  </div>
+
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Ort / Stichwort</label>
+    <input type="text" name="location_q" value="{{ filters.location_q }}" placeholder="z. B. NÖ, Wien, ThinkPad"
+           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+  </div>
+
+  <div class="flex items-end pb-1.5">
+    <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+      <input type="checkbox" name="only_zero_fee" value="1" {{ 'checked' if filters.only_zero_fee == '1' }} class="rounded bg-slate-950 border-slate-700" />
+      <span>Nur 0 %-Gebühren</span>
+    </label>
+  </div>
+
+  <div class="flex items-end gap-2">
+    <button type="submit" class="w-full px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-medium transition">
+      Filtern
+    </button>
+    <a href="/auctions" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">Reset</a>
+  </div>
+</form>
+
+{% if listings %}
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    {% for item in listings %}
+      {% include "partials/auction_card.html" %}
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-10 text-center text-slate-400 space-y-2">
+    <p class="text-base text-slate-200">Noch keine laufenden Liquidierungs-Lose geladen.</p>
+    <p class="text-xs">Führe lokal <code>python -m app.test_adapters</code> und <code>python -m app.worker --run-once --force</code> aus, oder trage auf <a href="/watchlists" class="text-violet-400 underline">Watchlists &amp; System</a> eine direkte Auktions-Kategorie-URL ein.</p>
+  </div>
+{% endif %}
+{% endblock %}

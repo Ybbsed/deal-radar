@@ -1,0 +1,116 @@
+{% set t = format_time_left(item.ends_at) %}
+{% set eff = item.effective_price if item.effective_price is not none else item.price %}
+{% set prem = item.buyer_premium_pct or 0 %}
+{% set vat = item.vat_pct or 0 %}
+<article id="auction-card-{{ item.id }}" class="bg-slate-900 border {{ 'border-rose-500/50' if t.urgency == 'hot' else 'border-slate-800' }} rounded-xl overflow-hidden flex flex-col justify-between shadow-sm hover:border-slate-700 transition">
+  <div>
+    <div class="relative h-40 bg-slate-800 overflow-hidden">
+      {% if item.image_url %}
+        <img src="{{ item.image_url }}" alt="{{ item.title }}" class="w-full h-full object-cover" loading="lazy" />
+      {% else %}
+        <div class="w-full h-full flex items-center justify-center text-slate-500 text-xs">Kein Vorschaubild</div>
+      {% endif %}
+
+      <span class="absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold
+        {% if t.urgency == 'hot' %}bg-rose-500 text-white
+        {% elif t.urgency == 'soon' %}bg-amber-400 text-slate-950
+        {% elif t.urgency == 'ended' %}bg-slate-700 text-slate-300
+        {% else %}bg-slate-950/85 text-slate-200{% endif %}">
+        {{ t.label }}
+      </span>
+
+      <span class="absolute top-2 right-2 px-2 py-0.5 rounded bg-violet-950/90 border border-violet-500/30 text-[11px] font-medium text-violet-200">
+        {{ auction_platform_labels.get(item.platform, item.platform) }}
+      </span>
+    </div>
+
+    <div class="p-4 space-y-2.5">
+      <h3 class="font-semibold text-sm leading-snug line-clamp-2 text-slate-100">{{ item.title }}</h3>
+
+      <!-- Gebot vs. Realer Effektivpreis (Flipping-Kalkulation) -->
+      <div class="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+        <div>
+          <div class="text-[10px] uppercase tracking-wide text-slate-500">Aktuelles Gebot</div>
+          <div class="text-sm font-semibold text-slate-200">{{ "%.2f"|format(item.price) }} €</div>
+        </div>
+        <div class="border-l border-slate-800 pl-2.5">
+          <div class="text-[10px] uppercase tracking-wide text-slate-400">Effektiv (real)</div>
+          <div class="text-base font-bold {{ 'text-emerald-400' if (prem == 0 and vat == 0) else 'text-amber-300' }}">
+            ≈ {{ "%.2f"|format(eff) }} €
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
+        <span>
+          {% if prem == 0 and vat == 0 %}
+            <strong class="text-emerald-400">0 % Aufgeld / USt.</strong>
+          {% else %}
+            +{{ "%.0f"|format(prem) }}% Aufgeld{% if vat > 0 %}, +{{ "%.0f"|format(vat) }}% USt.{% endif %}
+          {% endif %}
+        </span>
+        {% if item.bid_count is not none %}
+          <span>· {{ item.bid_count }} Gebote</span>
+        {% endif %}
+      </div>
+
+      <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
+        <span>Ort: {{ item.location or 'Österreich' }}</span>
+        <span>· {% if item.shipping_available %}Versand möglich{% else %}Selbstabholung{% endif %}</span>
+      </div>
+
+      {% if item.description_short %}
+        <p class="text-xs text-slate-400 line-clamp-2">{{ item.description_short }}</p>
+      {% endif %}
+
+      <div class="pt-1 flex items-center justify-between text-[11px] text-slate-500">
+        <span>Score: <strong class="text-slate-300">{{ item.deal_score }}/100</strong></span>
+        <a href="/history?listing_id={{ item.id }}" class="text-sky-400 hover:underline">Gebotsverlauf</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="px-4 py-3 border-t border-slate-800 bg-slate-900/60 flex items-center gap-2 text-xs">
+    <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
+       class="flex-1 text-center px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-medium transition">
+      Zum Los ↗
+    </a>
+
+    {% if item.status != 'saved' %}
+      <button hx-post="/api/listings/{{ item.id }}/status"
+              hx-vals='{"new_status": "saved", "card_type": "auction"}'
+              hx-target="#auction-card-{{ item.id }}"
+              hx-swap="outerHTML"
+              class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-amber-500/20 hover:text-amber-300 text-slate-300 transition">
+        ★ Beobachten
+      </button>
+    {% else %}
+      <button hx-post="/api/listings/{{ item.id }}/status"
+              hx-vals='{"new_status": "active", "card_type": "auction"}'
+              hx-target="#auction-card-{{ item.id }}"
+              hx-swap="outerHTML"
+              class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 hover:bg-slate-800 transition">
+        ★ Auf Watchlist
+      </button>
+    {% endif %}
+
+    {% if item.status != 'dismissed' %}
+      <button hx-post="/api/listings/{{ item.id }}/status"
+              hx-vals='{"new_status": "dismissed", "card_type": "auction"}'
+              hx-target="#auction-card-{{ item.id }}"
+              hx-swap="outerHTML"
+              class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-slate-400 transition"
+              title="Ausblenden">
+        ✕
+      </button>
+    {% else %}
+      <button hx-post="/api/listings/{{ item.id }}/status"
+              hx-vals='{"new_status": "active", "card_type": "auction"}'
+              hx-target="#auction-card-{{ item.id }}"
+              hx-swap="outerHTML"
+              class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+        ↩
+      </button>
+    {% endif %}
+  </div>
+</article>

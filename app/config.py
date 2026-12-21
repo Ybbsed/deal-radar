@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Laedt lokale .env-Datei (falls vorhanden); echte Env-Variablen (z. B. GitHub Secrets) haben Vorrang.
 load_dotenv(override=False)
 
 
@@ -26,6 +25,7 @@ class Settings:
     discord_webhook_price_drops: str | None
     discord_top_deal_score: int
     discord_price_drop_min_pct: float
+    auction_alert_minutes_before_end: int
     gdrive_folder_id: str | None
     gdrive_client_id: str | None
     gdrive_client_secret: str | None
@@ -61,6 +61,7 @@ def get_settings() -> Settings:
         discord_webhook_price_drops=os.getenv("DISCORD_WEBHOOK_PRICE_DROPS") or None,
         discord_top_deal_score=int(os.getenv("DISCORD_TOP_DEAL_SCORE", "80")),
         discord_price_drop_min_pct=float(os.getenv("DISCORD_PRICE_DROP_MIN_PCT", "10")),
+        auction_alert_minutes_before_end=int(os.getenv("AUCTION_ALERT_MINUTES_BEFORE_END", "90")),
         gdrive_folder_id=os.getenv("GDRIVE_FOLDER_ID") or None,
         gdrive_client_id=os.getenv("GDRIVE_CLIENT_ID") or None,
         gdrive_client_secret=os.getenv("GDRIVE_CLIENT_SECRET") or None,

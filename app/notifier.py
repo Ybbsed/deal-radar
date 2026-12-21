@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -14,9 +15,26 @@ from app.scoring import ScoreResult
 logger = logging.getLogger(__name__)
 
 
+def _format_remaining(ends_at: datetime | None) -> str:
+    if ends_at is None:
+        return "k. A."
+    now = datetime.now(timezone.utc)
+    end_utc = ends_at if ends_at.tzinfo else ends_at.replace(tzinfo=timezone.utc)
+    delta_min = int((end_utc - now).total_seconds() // 60)
+    if delta_min <= 0:
+        return "Beendet / Gleich vorbei"
+    if delta_min < 60:
+        return f"in {delta_min} Min"
+    hours, mins = divmod(delta_min, 60)
+    if hours < 24:
+        return f"in {hours}h {mins:02d}m"
+    days, rem_h = divmod(hours, 24)
+    return f"in {days}T {rem_h}h"
+
+
 class DiscordNotifier:
     """
-    Sendet Deal- und Price-Drop-Alerts an Discord-Webhooks (Channel pro Kategorie).
+    Sendet Deal-, Price-Drop- und Last-Minute-Auktions-Alerts an Discord-Webhooks.
     Ist kein Webhook konfiguriert, wird sauber im Terminal-Dry-Run geloggt (kein Crash).
     """
 
@@ -26,12 +44,6 @@ class DiscordNotifier:
         self.max_retries = max_retries
 
     def resolve_profile_webhook(self, profile: SearchProfile) -> tuple[str | None, str]:
-        """
-        Reihenfolge:
-          1. Explizit in der DB hinterlegte Webhook-URL (optional)
-          2. Env-Variable ueber `profile.discord_webhook_env_key` (z. B. DISCORD_WEBHOOK_POKEMON)
-          3. Automatischer Env-Fallback `DISCORD_WEBHOOK_<CATEGORY>`
-        """
         if profile.discord_webhook_url and profile.discord_webhook_url.strip():
             return profile.discord_webhook_url.strip(), f"db:{profile.category}"
 
@@ -63,20 +75,70 @@ class DiscordNotifier:
             alert_type="NEW_DEAL",
         )
         sent_urls: set[str] = set()
-        message_id: str | None = None
-
         cat_url, channel_label = self.resolve_profile_webhook(profile)
         message_id = self._dispatch(cat_url, channel_label, embed)
         if cat_url:
             sent_urls.add(cat_url)
 
-        # Optionaler #top-deals Channel ab Score >= 80 (konfigurierbar)
         if listing.deal_score >= self.settings.discord_top_deal_score:
             top_url = self.settings.discord_webhook_top_deals
             if not top_url or top_url not in sent_urls:
                 self._dispatch(top_url, "DISCORD_WEBHOOK_TOP_DEALS", embed)
 
         return message_id
+
+    def notify_auction_alert(
+        self,
+        profile: SearchProfile,
+        listing: Listing,
+        score_info: ScoreResult,
+        *,
+        is_ending_soon: bool = False,
+    ) -> str | None:
+        """
+        Eigener Flipping-Alert fuer Auktionen & Liquidierungen:
+        Zeigt Gebot, realen Effektivpreis (inkl. Aufgeld + USt.), Restzeit & Abholort.
+        """
+        eff = listing.effective_price if listing.effective_price is not None else listing.price
+        prem = listing.buyer_premium_pct or 0.0
+        vat = listing.vat_pct or 0.0
+        rem_str = _format_remaining(listing.ends_at)
+
+        prefix = f"⏰ ENDET BALD ({rem_str})" if is_ending_soon else f"🔨 LIQUIDIERUNG (Score {listing.deal_score}/100)"
+        color = 0xEF4444 if is_ending_soon else 0x8B5CF6  # Rot bei Endspurt, Violett bei neuem Los
+
+        fee_note = "0 % Gebühren!" if (prem == 0 and vat == 0) else f"+{prem:.0f}% Aufgeld, +{vat:.0f}% USt."
+        fields = [
+            {"name": "Aktuelles Gebot", "value": f"{listing.price:.2f} €", "inline": True},
+            {"name": "Effektivpreis (real)", "value": f"**≈ {eff:.2f} €**\n({fee_note})", "inline": True},
+            {"name": "Restzeit", "value": f"**{rem_str}**", "inline": True},
+            {"name": "Auktionshaus", "value": listing.platform.replace("_", " ").title(), "inline": True},
+            {"name": "Abholort / Versand", "value": listing.location or "Österreich", "inline": True},
+            {"name": "Gebote / Score", "value": f"{listing.bid_count if listing.bid_count is not None else '?'} Gebote · Score {listing.deal_score}", "inline": True},
+        ]
+
+        embed: dict[str, Any] = {
+            "title": f"{prefix}: {listing.title[:170]}",
+            "url": listing.url,
+            "color": color,
+            "fields": fields,
+            "footer": {"text": f"AT-Deal-Radar Liquidierungen | {profile.name}"},
+        }
+        if listing.description_short:
+            embed["description"] = listing.description_short[:240]
+        if listing.image_url:
+            embed["thumbnail"] = {"url": listing.image_url}
+
+        cat_url, channel_label = self.resolve_profile_webhook(profile)
+        msg_id = self._dispatch(cat_url, channel_label, embed)
+
+        # Sehr starke Last-Minute-Schnapper optional auch in #top-deals spiegeln
+        if is_ending_soon and listing.deal_score >= self.settings.discord_top_deal_score:
+            top_url = self.settings.discord_webhook_top_deals
+            if top_url and top_url != cat_url:
+                self._dispatch(top_url, "DISCORD_WEBHOOK_TOP_DEALS", embed)
+
+        return msg_id or "auction_alert_sent"
 
     def notify_price_drop(
         self,
@@ -119,13 +181,13 @@ class DiscordNotifier:
         drop_pct: float | None = None,
     ) -> dict[str, Any]:
         if alert_type == "PRICE_DROP":
-            color = 0xF59E0B  # Amber
+            color = 0xF59E0B
             prefix = f"📉 PREISSENKUNG (-{drop_pct:.0f}%)"
         elif listing.deal_score >= self.settings.discord_top_deal_score:
-            color = 0x10B981  # Emerald
+            color = 0x10B981
             prefix = f"🔥 TOP-DEAL (Score {listing.deal_score}/100)"
         else:
-            color = 0x3B82F6  # Blue
+            color = 0x3B82F6
             prefix = f"✨ NEUER DEAL (Score {listing.deal_score}/100)"
 
         price_str = f"**{listing.price:.2f} {listing.currency}**"
@@ -176,7 +238,6 @@ class DiscordNotifier:
             )
             return None
 
-        # wait=true liefert die discord_message_id zurueck
         target_url = f"{webhook_url}{'&' if '?' in webhook_url else '?'}wait=true"
         payload = {"username": "AT-Deal-Radar", "embeds": [embed]}
 

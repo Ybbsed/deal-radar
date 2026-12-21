@@ -19,14 +19,12 @@ def _chunked(seq: list, size: int = 500):
         yield seq[i : i + size]
 
 
-def run_data_cleanup() -> None:
+def run_data_cleanup(activate_vinted: bool = True) -> None:
     """
-    Schnelle Bulk-Bereinigung in Neon:
-      1. Synchronisiert alle Profile (inkl. scharfem PC-Upgrade-Profil ueber i9-9900K/2080 Ti
-         und neuem 'Gefragte Bücher & Bestseller (Whitelist)'-Profil).
-      2. Entfernt per Bulk-DELETE alle fachfremden Altlasten (Esoterik, Biografien,
-         alte Mainboards/Downgrades, Handyreparaturen, Tauschen, Kleidung).
-      3. Berechnet Mediane & Scores sauber neu.
+    Idempotentes Upgrade & Cleanup auf der bestehenden Neon-DB:
+      1. Fuehrt Schema-Migrationen aus (fuegt Auktionsspalten hinzu, ohne Daten zu loeschen).
+      2. Aktiviert die Vinted-Profile und legt die 6 Liquidierungs-/Auktions-Profile an.
+      3. Bereinigt alle bestehenden Inserate gegen aktuelle Excludes & Relevanz-Filter.
     """
     init_db()
 
@@ -39,7 +37,13 @@ def run_data_cleanup() -> None:
             for plat in item["platforms"]:
                 full_name = f"{item['name']} ({plat.capitalize()})"
                 prof = existing_by_name.get(full_name)
-                is_active = bool(item["is_active_override"]) if "is_active_override" in item else (plat != "vinted")
+                if "is_active_override" in item:
+                    is_active = bool(item["is_active_override"])
+                elif plat == "vinted":
+                    is_active = activate_vinted
+                else:
+                    is_active = True
+
                 if prof is None:
                     prof = SearchProfile(
                         name=full_name,
@@ -50,7 +54,7 @@ def run_data_cleanup() -> None:
                         min_price=item.get("min_price"),
                         max_price=item["max_price"],
                         reference_source="db_median",
-                        scan_interval_min=15,
+                        scan_interval_min=int(item.get("scan_interval_min", 15)),
                         is_active=is_active,
                         discord_webhook_env_key=item["discord_webhook_env_key"],
                         min_score_for_alert=70,
@@ -65,12 +69,12 @@ def run_data_cleanup() -> None:
                     prof.exclude_keywords = list(item["exclude_keywords"])
                     prof.min_price = item.get("min_price")
                     prof.max_price = item["max_price"]
+                    prof.scan_interval_min = int(item.get("scan_interval_min", prof.scan_interval_min or 15))
                     prof.discord_webhook_env_key = item["discord_webhook_env_key"]
-                    if "is_active_override" in item:
+                    if plat == "vinted" and activate_vinted:
+                        prof.is_active = True
+                    elif "is_active_override" in item:
                         prof.is_active = is_active
-                        # Bei komplett umgestelltem PC-Upgrade-Profil Baseline zuruecksetzen -> kein Discord-Spam
-                        if prof.category == "tech":
-                            prof.last_scanned_at = None
         db.commit()
 
         pkmn_tech_wh = existing_by_name.get("Pokémon Spiele, Konsolen & Technik (Willhaben)")
@@ -104,7 +108,8 @@ def run_data_cleanup() -> None:
             keep_items: list[Listing] = []
 
             for item in listings:
-                too_cheap = profile.min_price is not None and item.price < profile.min_price
+                cmp_price = item.effective_price if (item.is_auction and item.effective_price is not None) else item.price
+                too_cheap = profile.min_price is not None and cmp_price < profile.min_price
                 excluded = matches_profile_excludes(
                     item.title, item.description_short, profile.exclude_keywords
                 )
@@ -131,9 +136,9 @@ def run_data_cleanup() -> None:
                 new_cond = item.condition
                 if new_cond and new_cond.strip().lower() in AUSTRIAN_STATES:
                     new_cond = None
-
+                sp = item.effective_price if (item.is_auction and item.effective_price is not None) else item.price
                 res = calculate_deal_score(
-                    price=item.price,
+                    price=sp,
                     title=item.title,
                     description_short=item.description_short,
                     condition=new_cond,
@@ -170,4 +175,4 @@ def run_data_cleanup() -> None:
 
 if __name__ == "__main__":
     configure_logging()
-    run_data_cleanup()
+    run_data_cleanup(activate_vinted=True)

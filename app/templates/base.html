@@ -3,23 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AT-Deal-Radar</title>
+  <title>Deal-Radar</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/htmx.org@2.0.3"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
   <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-      <a href="/" class="flex items-center gap-2 font-bold text-lg tracking-tight text-emerald-400">
-        <span>📡</span>
-        <span>AT-Deal-Radar</span>
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <a href="/" class="flex items-center gap-2 font-bold text-lg tracking-tight text-emerald-400 shrink-0">
+        <span>Deal-Radar</span>
       </a>
-      <nav class="flex items-center gap-1 sm:gap-2 text-sm font-medium">
-        <a href="/" class="px-3 py-2 rounded-lg transition {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'deals' else 'text-slate-300 hover:bg-slate-800' }}">Live-Deals</a>
-        <a href="/market" class="px-3 py-2 rounded-lg transition {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'market' else 'text-slate-300 hover:bg-slate-800' }}">Markt &amp; Verkauft</a>
-        <a href="/history" class="px-3 py-2 rounded-lg transition {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'history' else 'text-slate-300 hover:bg-slate-800' }}">Preis-Historie</a>
-        <a href="/watchlists" class="px-3 py-2 rounded-lg transition {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'watchlists' else 'text-slate-300 hover:bg-slate-800' }}">Watchlists &amp; System</a>
+      <nav class="flex items-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-medium overflow-x-auto">
+        <a href="/" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'deals' else 'text-slate-300 hover:bg-slate-800' }}">Live-Deals</a>
+        <a href="/auctions" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-violet-500/25 text-violet-200 border border-violet-500/30' if active_nav == 'auctions' else 'text-slate-300 hover:bg-slate-800' }}">Auktionen &amp; Liquidierungen</a>
+        <a href="/market" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'market' else 'text-slate-300 hover:bg-slate-800' }}">Markt &amp; Verkauft</a>
+        <a href="/history" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'history' else 'text-slate-300 hover:bg-slate-800' }}">Preis-Historie</a>
+        <a href="/watchlists" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'watchlists' else 'text-slate-300 hover:bg-slate-800' }}">Watchlists &amp; System</a>
       </nav>
     </div>
   </header>

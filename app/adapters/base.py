@@ -2,10 +2,27 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.models import SearchProfile
+
+
+def compute_effective_price(
+    bid_price: float,
+    buyer_premium_pct: float | None = None,
+    vat_pct: float | None = None,
+) -> float:
+    """
+    Berechnet den realen Endpreis bei Insolvenz-/Liquidierungsauktionen:
+      Endpreis = Gebot * (1 + Aufgeld%) * (1 + USt%)
+    Beispiel Aurena (18% Aufgeld + 20% USt auf Gebot & Aufgeld): 100 EUR -> 141.60 EUR.
+    Beispiel Justiz/Zoll (0% / 0%): 100 EUR -> 100.00 EUR.
+    """
+    prem = max(0.0, float(buyer_premium_pct or 0.0))
+    vat = max(0.0, float(vat_pct or 0.0))
+    return round(float(bid_price) * (1.0 + prem / 100.0) * (1.0 + vat / 100.0), 2)
 
 
 @dataclass
@@ -21,12 +38,18 @@ class RawListing:
     condition: str | None = None
     shipping_available: bool = False
     image_url: str | None = None
+    # Auktions- & Liquidierungsfelder
+    is_auction: bool = False
+    ends_at: datetime | None = None
+    bid_count: int | None = None
+    buyer_premium_pct: float | None = None
+    vat_pct: float | None = None
+    effective_price: float | None = None
 
 
 @dataclass
 class ScanResult:
     listings: list[RawListing] = field(default_factory=list)
-    # Nur wenn is_complete=True und status=="ok" darf der Sold-Tracker missed_scans hochzaehlen!
     is_complete: bool = True
     status: str = "ok"  # ok | blocked | error
     error_message: str | None = None

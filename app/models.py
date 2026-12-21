@@ -44,7 +44,6 @@ class SearchProfile(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
     last_scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    # Keine echten Secrets im Repo: bevorzugt env_key (z. B. DISCORD_WEBHOOK_POKEMON) nutzen.
     discord_webhook_env_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
     discord_webhook_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     min_score_for_alert: Mapped[int] = mapped_column(Integer, nullable=False, default=70)
@@ -89,10 +88,17 @@ class Listing(Base):
     url: Mapped[str] = mapped_column(Text, nullable=False)
     image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # Auktions- & Liquidierungs-Metadaten (fuer den eigenen Auktionen-Tab & Effektivpreis)
+    is_auction: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    bid_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    buyer_premium_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    vat_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    effective_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+
     deal_score: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 
-    # active | removed_or_sold | saved | dismissed
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)
     missed_scans: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
@@ -131,7 +137,6 @@ class ReferencePrice(Base):
     profile_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("search_profiles.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    # geizhals | db_median_active | db_median_sold
     source: Mapped[str] = mapped_column(String(32), nullable=False)
     reference_price: Mapped[float] = mapped_column(Float, nullable=False)
     sample_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -144,7 +149,7 @@ class ArchiveFile(Base):
     __tablename__ = "archive_files"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    period: Mapped[str] = mapped_column(String(16), nullable=False, unique=True, index=True)  # z. B. 2026-11
+    period: Mapped[str] = mapped_column(String(16), nullable=False, unique=True, index=True)
     filename: Mapped[str] = mapped_column(String(128), nullable=False)
     gdrive_file_id: Mapped[str] = mapped_column(String(128), nullable=False)
     row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -160,7 +165,6 @@ class ScanLog(Base):
         Integer, ForeignKey("search_profiles.id", ondelete="CASCADE"), nullable=False, index=True
     )
     platform: Mapped[str] = mapped_column(String(32), nullable=False)
-    # ok | blocked | error
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="ok")
     found_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     new_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
