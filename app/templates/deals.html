@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold tracking-tight">Live-Deals Feed</h1>
+    <p class="text-sm text-slate-400">Aktive Angebote sortiert nach Deal-Score · DB: {{ db_mode }}</p>
+  </div>
+  <form method="post" action="/api/scan/run">
+    <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-white transition">
+      ⚡ Sofort-Scan starten
+    </button>
+  </form>
+</div>
+
+<form method="get" action="/" class="grid grid-cols-2 sm:grid-cols-6 gap-3 bg-slate-900 border border-slate-800 p-4 rounded-xl mb-6 text-sm">
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Kategorie</label>
+    <select name="category" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
+      <option value="all" {{ 'selected' if filters.category == 'all' }}>Alle</option>
+      {% for cat in categories %}
+        <option value="{{ cat }}" {{ 'selected' if filters.category == cat }}>{{ cat }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Plattform</label>
+    <select name="platform" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
+      <option value="all" {{ 'selected' if filters.platform == 'all' }}>Alle</option>
+      {% for plat in platforms %}
+        <option value="{{ plat }}" {{ 'selected' if filters.platform == plat }}>{{ plat }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Status</label>
+    <select name="status" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
+      <option value="active" {{ 'selected' if filters.status == 'active' }}>Aktiv</option>
+      <option value="saved" {{ 'selected' if filters.status == 'saved' }}>Favoriten</option>
+      <option value="dismissed" {{ 'selected' if filters.status == 'dismissed' }}>Verworfen</option>
+      <option value="removed_or_sold" {{ 'selected' if filters.status == 'removed_or_sold' }}>Verkauft/Weg</option>
+      <option value="all" {{ 'selected' if filters.status == 'all' }}>Alle</option>
+    </select>
+  </div>
+
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Min. Score</label>
+    <input type="number" name="min_score" min="0" max="100" value="{{ filters.min_score }}" placeholder="z. B. 70"
+           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+  </div>
+
+  <div>
+    <label class="block text-xs text-slate-400 mb-1">Preis Min / Max (€)</label>
+    <div class="flex gap-1.5">
+      <input type="number" step="1" name="min_price" value="{{ filters.min_price }}" placeholder="Min"
+             class="w-1/2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
+      <input type="number" step="1" name="max_price" value="{{ filters.max_price }}" placeholder="Max"
+             class="w-1/2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
+    </div>
+  </div>
+
+  <div class="flex items-end gap-2">
+    <button type="submit" class="w-full px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
+      Filtern
+    </button>
+    <a href="/" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">Reset</a>
+  </div>
+</form>
+
+{% if listings %}
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    {% for item in listings %}
+      {% include "partials/deal_card.html" %}
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-10 text-center text-slate-400">
+    <p class="text-base mb-2">Keine Inserate fuer diese Filter gefunden.</p>
+    <p class="text-xs">Tipp: Fuehre <code>python -m app.seed</code> und <code>python -m app.worker --run-once --force</code> aus oder klicke oben auf „Sofort-Scan starten“.</p>
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import logging
+import os
+import time
+from typing import Any
+
+import httpx
+
+from app.config import get_settings
+from app.models import Listing, SearchProfile
+from app.scoring import ScoreResult
+
+logger = logging.getLogger(__name__)
+
+
+class DiscordNotifier:
+    """
+    Sendet Deal- und Price-Drop-Alerts an Discord-Webhooks (Channel pro Kategorie).
+    Ist kein Webhook konfiguriert, wird sauber im Terminal-Dry-Run geloggt (kein Crash).
+    """
+
+    def __init__(self, timeout_sec: float = 10.0, max_retries: int = 3):
+        self.settings = get_settings()
+        self.timeout_sec = timeout_sec
+        self.max_retries = max_retries
+
+    def resolve_profile_webhook(self, profile: SearchProfile) -> tuple[str | None, str]:
+        """
+        Reihenfolge:
+          1. Explizit in der DB hinterlegte Webhook-URL (optional)
+          2. Env-Variable ueber `profile.discord_webhook_env_key` (z. B. DISCORD_WEBHOOK_POKEMON)
+          3. Automatischer Env-Fallback `DISCORD_WEBHOOK_<CATEGORY>`
+        """
+        if profile.discord_webhook_url and profile.discord_webhook_url.strip():
+            return profile.discord_webhook_url.strip(), f"db:{profile.category}"
+
+        if profile.discord_webhook_env_key:
+            env_val = os.getenv(profile.discord_webhook_env_key)
+            if env_val and env_val.strip():
+                return env_val.strip(), profile.discord_webhook_env_key
+
+        fallback_key = f"DISCORD_WEBHOOK_{(profile.category or 'sonstiges').upper()}"
+        fallback_val = os.getenv(fallback_key)
+        if fallback_val and fallback_val.strip():
+            return fallback_val.strip(), fallback_key
+
+        return None, profile.discord_webhook_env_key or fallback_key
+
+    def notify_new_deal(
+        self,
+        profile: SearchProfile,
+        listing: Listing,
+        score_info: ScoreResult,
+    ) -> str | None:
+        if listing.deal_score < profile.min_score_for_alert:
+            return None
+
+        embed = self._build_deal_embed(
+            profile=profile,
+            listing=listing,
+            score_info=score_info,
+            alert_type="NEW_DEAL",
+        )
+        sent_urls: set[str] = set()
+        message_id: str | None = None
+
+        cat_url, channel_label = self.resolve_profile_webhook(profile)
+        message_id = self._dispatch(cat_url, channel_label, embed)
+        if cat_url:
+            sent_urls.add(cat_url)
+
+        # Optionaler #top-deals Channel ab Score >= 80 (konfigurierbar)
+        if listing.deal_score >= self.settings.discord_top_deal_score:
+            top_url = self.settings.discord_webhook_top_deals
+            if not top_url or top_url not in sent_urls:
+                self._dispatch(top_url, "DISCORD_WEBHOOK_TOP_DEALS", embed)
+
+        return message_id
+
+    def notify_price_drop(
+        self,
+        profile: SearchProfile,
+        listing: Listing,
+        old_price: float,
+        score_info: ScoreResult,
+    ) -> str | None:
+        if old_price <= 0 or listing.price >= old_price:
+            return None
+
+        drop_pct = round(((old_price - listing.price) / old_price) * 100.0, 1)
+        if drop_pct < self.settings.discord_price_drop_min_pct:
+            return None
+
+        embed = self._build_deal_embed(
+            profile=profile,
+            listing=listing,
+            score_info=score_info,
+            alert_type="PRICE_DROP",
+            old_price=old_price,
+            drop_pct=drop_pct,
+        )
+
+        drop_url = self.settings.discord_webhook_price_drops
+        if drop_url:
+            return self._dispatch(drop_url, "DISCORD_WEBHOOK_PRICE_DROPS", embed)
+
+        cat_url, channel_label = self.resolve_profile_webhook(profile)
+        return self._dispatch(cat_url, f"PRICE_DROP->{channel_label}", embed)
+
+    def _build_deal_embed(
+        self,
+        *,
+        profile: SearchProfile,
+        listing: Listing,
+        score_info: ScoreResult,
+        alert_type: str,
+        old_price: float | None = None,
+        drop_pct: float | None = None,
+    ) -> dict[str, Any]:
+        if alert_type == "PRICE_DROP":
+            color = 0xF59E0B  # Amber
+            prefix = f"📉 PREISSENKUNG (-{drop_pct:.0f}%)"
+        elif listing.deal_score >= self.settings.discord_top_deal_score:
+            color = 0x10B981  # Emerald
+            prefix = f"🔥 TOP-DEAL (Score {listing.deal_score}/100)"
+        else:
+            color = 0x3B82F6  # Blue
+            prefix = f"✨ NEUER DEAL (Score {listing.deal_score}/100)"
+
+        price_str = f"**{listing.price:.2f} {listing.currency}**"
+        if old_price is not None:
+            price_str = f"~~{old_price:.2f} €~~ → **{listing.price:.2f} {listing.currency}**"
+
+        ref_str = "n/a"
+        if score_info.reference_price is not None:
+            sav = f" ({score_info.savings_pct:+.1f}%)" if score_info.savings_pct is not None else ""
+            ref_str = f"{score_info.reference_price:.2f} €{sav} [{score_info.reference_source}]"
+
+        fields = [
+            {"name": "Preis", "value": price_str, "inline": True},
+            {"name": "Vergleichsbasis", "value": ref_str, "inline": True},
+            {"name": "Deal-Score", "value": f"**{listing.deal_score} / 100**", "inline": True},
+            {"name": "Ort", "value": listing.location or "Unbekannt", "inline": True},
+            {"name": "Zustand", "value": listing.condition or "k. A.", "inline": True},
+            {
+                "name": "Versand",
+                "value": "Ja" if listing.shipping_available else "Nur Abholung / k. A.",
+                "inline": True,
+            },
+        ]
+
+        embed: dict[str, Any] = {
+            "title": f"{prefix}: {listing.title[:180]}",
+            "url": listing.url,
+            "color": color,
+            "fields": fields,
+            "footer": {
+                "text": f"AT-Deal-Radar | {profile.name} ({profile.category}) | {listing.platform}"
+            },
+        }
+        if listing.description_short:
+            embed["description"] = listing.description_short[:260]
+        if listing.image_url:
+            embed["thumbnail"] = {"url": listing.image_url}
+        return embed
+
+    def _dispatch(self, webhook_url: str | None, channel_label: str, embed: dict[str, Any]) -> str | None:
+        if not webhook_url:
+            logger.info(
+                "[DISCORD DRY-RUN | %s] %s | %s | Link: %s",
+                channel_label,
+                embed.get("title"),
+                " | ".join(f"{f['name']}: {f['value']}" for f in embed.get("fields", [])[:3]),
+                embed.get("url"),
+            )
+            return None
+
+        # wait=true liefert die discord_message_id zurueck
+        target_url = f"{webhook_url}{'&' if '?' in webhook_url else '?'}wait=true"
+        payload = {"username": "AT-Deal-Radar", "embeds": [embed]}
+
+        for attempt in range(1, self.max_retries + 1):
+            try:
+                with httpx.Client(timeout=self.timeout_sec) as client:
+                    resp = client.post(target_url, json=payload)
+
+                if resp.status_code in (200, 204):
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        return str(data.get("id")) if data.get("id") else None
+                    return None
+
+                if resp.status_code == 429:
+                    retry_after = self._extract_retry_after(resp)
+                    logger.warning(
+                        "Discord Rate-Limit (%s) - warte %.2fs (Versuch %d/%d)",
+                        channel_label,
+                        retry_after,
+                        attempt,
+                        self.max_retries,
+                    )
+                    time.sleep(min(retry_after, 10.0))
+                    continue
+
+                logger.error(
+                    "Discord Webhook Fehler (%s): HTTP %s - %s",
+                    channel_label,
+                    resp.status_code,
+                    resp.text[:200],
+                )
+                return None
+
+            except httpx.HTTPError as exc:
+                logger.error("Discord Netzwerkfehler (%s): %s", channel_label, exc)
+                if attempt < self.max_retries:
+                    time.sleep(1.5 * attempt)
+
+        return None
+
+    @staticmethod
+    def _extract_retry_after(resp: httpx.Response) -> float:
+        header_val = resp.headers.get("Retry-After")
+        if header_val:
+            try:
+                return float(header_val)
+            except ValueError:
+                pass
+        try:
+            body = resp.json()
+            return float(body.get("retry_after", 2.0))
+        except Exception:
+            return 2.0

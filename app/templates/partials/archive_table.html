@@ -1,0 +1,63 @@
+<div class="mt-4 bg-slate-950 border border-slate-800 rounded-xl p-4">
+  {% if error_msg %}
+    <p class="text-sm text-rose-400">{{ error_msg }}</p>
+  {% else %}
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div>
+        <h3 class="font-semibold text-sm text-emerald-300">
+          Archiv {{ period }} ({{ manifest.filename }})
+        </h3>
+        <p class="text-xs text-slate-400">
+          Quelle: <span class="font-mono text-slate-200">{{ source_label }}</span> ·
+          {{ rows|length }} Eintraege ·
+          Median-Preis: {{ "%.2f €"|format(med_price) if med_price is not none else "n/a" }} ·
+          Ø Time-to-Sell: {{ "%.1f Min"|format(avg_tts) if avg_tts is not none else "n/a" }}
+        </p>
+      </div>
+    </div>
+
+    {% if rows %}
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-2 pr-3">Titel</th>
+              <th class="py-2 pr-3">Kategorie</th>
+              <th class="py-2 pr-3">Endpreis</th>
+              <th class="py-2 pr-3">Preisverlauf</th>
+              <th class="py-2 pr-3">Online-Dauer</th>
+              <th class="py-2">Score</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/70">
+            {% for r in rows %}
+              <tr>
+                <td class="py-2 pr-3 font-medium text-slate-200">
+                  <a href="{{ r.url }}" target="_blank" class="hover:text-emerald-400">{{ r.title }}</a>
+                  <div class="text-[11px] text-slate-500">{{ r.location }} · {{ r.platform }}</div>
+                </td>
+                <td class="py-2 pr-3 uppercase text-slate-400">{{ r.category }}</td>
+                <td class="py-2 pr-3 font-semibold text-emerald-400">{{ "%.2f"|format(r.price) }} €</td>
+                <td class="py-2 pr-3 text-slate-300">
+                  {% if r.price_history %}
+                    {% for ph in r.price_history %}
+                      {{ "%.0f€"|format(ph.price) }}{% if not loop.last %} → {% endif %}
+                    {% endfor %}
+                  {% else %}
+                    -
+                  {% endif %}
+                </td>
+                <td class="py-2 pr-3 text-slate-300">
+                  {{ r.time_online_minutes ~ " Min" if r.time_online_minutes is not none else "-" }}
+                </td>
+                <td class="py-2 font-bold text-sky-300">{{ r.deal_score }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="text-xs text-slate-400">Archiv enthaelt keine Zeilen.</p>
+    {% endif %}
+  {% endif %}
+</div>

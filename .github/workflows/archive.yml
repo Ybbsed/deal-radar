@@ -1,0 +1,48 @@
+name: AT-Deal-Radar Monats-Archivierung (Google Drive)
+
+on:
+  schedule:
+    # Jeden 1. des Monats um 03:00 UTC
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-Run (kein Upload, keine Loeschung aus der Live-DB)"
+        required: false
+        default: "false"
+
+concurrency:
+  group: at-deal-radar-archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Python 3.11 einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Abhaengigkeiten installieren
+        run: pip install -r requirements.txt
+
+      - name: Abgelaufene Deals (>30 Tage) auf Google Drive archivieren
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          ARCHIVE_AFTER_DAYS: "30"
+          LOG_LEVEL: "INFO"
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            python -m app.archive --dry-run
+          else
+            python -m app.archive
+          fi

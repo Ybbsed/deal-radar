@@ -1,0 +1,57 @@
+name: AT-Deal-Radar Scanner (alle 10 Min)
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      force_scan:
+        description: "Intervall/Jitter ignorieren und alle aktiven Profile sofort scannen"
+        required: false
+        default: "false"
+
+concurrency:
+  group: at-deal-radar-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Python 3.11 einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Abhaengigkeiten installieren
+        run: pip install -r requirements.txt
+
+      - name: Datenbankschema sicherstellen
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m app.database
+
+      - name: Zustandslosen Scan-Lauf starten
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DISCORD_WEBHOOK_TOP_DEALS: ${{ secrets.DISCORD_WEBHOOK_TOP_DEALS }}
+          DISCORD_WEBHOOK_PRICE_DROPS: ${{ secrets.DISCORD_WEBHOOK_PRICE_DROPS }}
+          DISCORD_WEBHOOK_POKEMON: ${{ secrets.DISCORD_WEBHOOK_POKEMON }}
+          DISCORD_WEBHOOK_GAMING: ${{ secrets.DISCORD_WEBHOOK_GAMING }}
+          DISCORD_WEBHOOK_TECH: ${{ secrets.DISCORD_WEBHOOK_TECH }}
+          DISCORD_WEBHOOK_SONSTIGES: ${{ secrets.DISCORD_WEBHOOK_SONSTIGES }}
+          DISCORD_TOP_DEAL_SCORE: "80"
+          DISCORD_PRICE_DROP_MIN_PCT: "10"
+          LOG_LEVEL: "INFO"
+        run: |
+          if [ "${{ github.event.inputs.force_scan }}" = "true" ]; then
+            python -m app.worker --run-once --force
+          else
+            python -m app.worker --run-once
+          fi

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold tracking-tight">Preis-Historie</h1>
+    <p class="text-sm text-slate-400">Preisverschiebungen pro Inserat und Kategorie-Median im Zeitverlauf</p>
+  </div>
+  <form method="get" action="/history" class="flex items-center gap-2 text-sm">
+    <select name="category" onchange="this.form.submit()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5">
+      <option value="all" {{ 'selected' if selected_category == 'all' }}>Alle Kategorien</option>
+      {% for cat in categories %}
+        <option value="{{ cat }}" {{ 'selected' if selected_category == cat }}>{{ cat }}</option>
+      {% endfor %}
+    </select>
+  </form>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <h2 class="text-sm font-semibold mb-1">Inserat-Preisverlauf</h2>
+    {% if selected_listing %}
+      <p class="text-xs text-slate-400 mb-3">{{ selected_listing.title }} (aktuell {{ "%.2f €"|format(selected_listing.price) }})</p>
+      <canvas id="listingPriceChart" height="140"></canvas>
+    {% else %}
+      <p class="text-xs text-slate-500">Keine Daten vorhanden.</p>
+    {% endif %}
+  </section>
+
+  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <h2 class="text-sm font-semibold mb-1">Kategorie-Median Verlauf ({{ selected_category }})</h2>
+    <p class="text-xs text-slate-400 mb-3">Tages-Median ueber alle aufgezeichneten Preis-Snapshots</p>
+    <canvas id="categoryMedianChart" height="140"></canvas>
+  </section>
+</div>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+  <h2 class="text-base font-semibold mb-3">📉 Inserate mit Preisveraenderungen &amp; Snapshots</h2>
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-xs">
+      <thead class="text-slate-400 border-b border-slate-800">
+        <tr>
+          <th class="py-2 pr-3">Inserat</th>
+          <th class="py-2 pr-3">Vorher</th>
+          <th class="py-2 pr-3">Aktuell</th>
+          <th class="py-2 pr-3">Snapshots</th>
+          <th class="py-2">Aktion</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800">
+        {% for l in listings %}
+          <tr class="{{ 'bg-slate-800/40' if selected_listing and l.id == selected_listing.id }}">
+            <td class="py-2.5 pr-3 font-medium text-slate-200">{{ l.title }}</td>
+            <td class="py-2.5 pr-3 text-slate-400">{{ "%.2f €"|format(l.previous_price) if l.previous_price else "-" }}</td>
+            <td class="py-2.5 pr-3 font-semibold text-emerald-400">{{ "%.2f €"|format(l.price) }}</td>
+            <td class="py-2.5 pr-3 text-slate-400">{{ l.price_history|length }}</td>
+            <td class="py-2.5">
+              <a href="/history?category={{ selected_category }}&listing_id={{ l.id }}" class="text-sky-400 hover:underline">Chart anzeigen</a>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="py-4 text-slate-500">Noch keine Preisdaten vorhanden.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+  const listingLabels = {{ chart_labels_json | safe }};
+  const listingPrices = {{ chart_prices_json | safe }};
+  const listingCanvas = document.getElementById('listingPriceChart');
+  if (listingCanvas && listingLabels.length > 0) {
+    new Chart(listingCanvas, {
+      type: 'line',
+      data: {
+        labels: listingLabels,
+        datasets: [{
+          label: 'Preis (€)',
+          data: listingPrices,
+          borderColor: '#10b981',
+          backgroundColor: 'rgba(16, 185, 129, 0.15)',
+          fill: true,
+          tension: 0.25
+        }]
+      },
+      options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: false } } }
+    });
+  }
+
+  const catLabels = {{ cat_labels_json | safe }};
+  const catMedians = {{ cat_medians_json | safe }};
+  const catCanvas = document.getElementById('categoryMedianChart');
+  if (catCanvas && catLabels.length > 0) {
+    new Chart(catCanvas, {
+      type: 'line',
+      data: {
+        labels: catLabels,
+        datasets: [{
+          label: 'Median (€)',
+          data: catMedians,
+          borderColor: '#38bdf8',
+          backgroundColor: 'rgba(56, 189, 248, 0.15)',
+          fill: true,
+          tension: 0.25
+        }]
+      },
+      options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: false } } }
+    });
+  }
+</script>
+{% endblock %}

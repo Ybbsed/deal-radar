@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Laedt lokale .env-Datei (falls vorhanden); echte Env-Variablen (z. B. GitHub Secrets) haben Vorrang.
+load_dotenv(override=False)
+
+
+def _normalize_database_url(raw_url: str | None) -> str:
+    if not raw_url or not raw_url.strip():
+        return "sqlite:///./local_dev.db"
+    url = raw_url.strip()
+    # Manche Cloud-Provider liefern noch das aeltere "postgres://" Prefix
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+    return url
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str
+    discord_webhook_top_deals: str | None
+    discord_webhook_price_drops: str | None
+    discord_top_deal_score: int
+    discord_price_drop_min_pct: float
+    gdrive_folder_id: str | None
+    gdrive_service_account_json: str | None
+    archive_after_days: int
+    archive_cache_dir: Path
+    scan_jitter_ratio: float
+    log_level: str
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+    @property
+    def has_gdrive_credentials(self) -> bool:
+        return bool(self.gdrive_folder_id and self.gdrive_service_account_json)
+
+
+def get_settings() -> Settings:
+    return Settings(
+        database_url=_normalize_database_url(os.getenv("DATABASE_URL")),
+        discord_webhook_top_deals=os.getenv("DISCORD_WEBHOOK_TOP_DEALS") or None,
+        discord_webhook_price_drops=os.getenv("DISCORD_WEBHOOK_PRICE_DROPS") or None,
+        discord_top_deal_score=int(os.getenv("DISCORD_TOP_DEAL_SCORE", "80")),
+        discord_price_drop_min_pct=float(os.getenv("DISCORD_PRICE_DROP_MIN_PCT", "10")),
+        gdrive_folder_id=os.getenv("GDRIVE_FOLDER_ID") or None,
+        gdrive_service_account_json=os.getenv("GDRIVE_SERVICE_ACCOUNT_JSON") or None,
+        archive_after_days=int(os.getenv("ARCHIVE_AFTER_DAYS", "30")),
+        archive_cache_dir=Path(os.getenv("ARCHIVE_CACHE_DIR", "./archive_cache")),
+        scan_jitter_ratio=float(os.getenv("SCAN_JITTER_RATIO", "0.20")),
+        log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    )
+
+
+def configure_logging() -> None:
+    settings = get_settings()
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level, logging.INFO),
+        format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
+    )

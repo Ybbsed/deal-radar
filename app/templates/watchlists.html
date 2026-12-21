@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold tracking-tight">Watchlists &amp; System</h1>
+    <p class="text-sm text-slate-400">
+      DB: {{ db_mode }} · Google Drive Archiv: {{ "Verbunden" if has_gdrive else "Dry-Run / Lokal" }} ({{ archive_after_days }} Tage)
+    </p>
+  </div>
+  <form method="post" action="/api/scan/run">
+    <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-white transition">
+      ⚡ Alle aktiven Profile jetzt testen
+    </button>
+  </form>
+</div>
+
+{% if msg %}
+  <div class="mb-5 px-4 py-3 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm">
+    {{ msg }}
+  </div>
+{% endif %}
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+  <!-- Neues Suchprofil -->
+  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <h2 class="text-base font-semibold mb-4">➕ Neues Suchprofil anlegen</h2>
+    <form method="post" action="/watchlists/create" class="space-y-3 text-sm">
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Name</label>
+        <input name="name" required placeholder="z. B. PS5 Slim Disc Wien" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Kategorie</label>
+          <input name="category" value="gaming" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Plattform</label>
+          <select name="platform" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
+            <option value="mock">mock (Testdaten)</option>
+            <option value="willhaben">willhaben</option>
+            <option value="vinted">vinted (Stub)</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Keywords</label>
+        <input name="keywords" placeholder="ps5 slim" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5" />
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Direkte Such-URL (optional)</label>
+        <input name="query_url" placeholder="https://www.willhaben.at/iad/..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5" />
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Ausschluss-Keywords (kommagetrennt)</label>
+        <input name="exclude_keywords" value="defekt, suche, tausch, verpackung, leer, bastler" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5" />
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Min €</label>
+          <input name="min_price" type="number" step="1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Max €</label>
+          <input name="max_price" type="number" step="1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Zielpreis €</label>
+          <input name="target_price" type="number" step="1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Referenz-Quelle</label>
+          <select name="reference_source" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
+            <option value="db_median">db_median</option>
+            <option value="target_price">target_price</option>
+            <option value="geizhals">geizhals</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Intervall (Min)</label>
+          <input name="scan_interval_min" type="number" min="5" value="15" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Discord Env-Key</label>
+          <input name="discord_webhook_env_key" placeholder="DISCORD_WEBHOOK_GAMING" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Alert ab Score</label>
+          <input name="min_score_for_alert" type="number" min="0" max="100" value="70" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+      </div>
+      <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
+        Speichern
+      </button>
+    </form>
+  </section>
+
+  <!-- Bestehende Watchlists -->
+  <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <h2 class="text-base font-semibold mb-4">🎯 Aktive &amp; pausierte Suchprofile</h2>
+    <div class="space-y-3">
+      {% for p in profiles %}
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold {{ 'bg-emerald-500/20 text-emerald-300' if p.is_active else 'bg-slate-800 text-slate-400' }}">
+                {{ "AKTIV" if p.is_active else "PAUSIERT" }}
+              </span>
+              <span class="font-semibold text-sm text-slate-100">{{ p.name }}</span>
+            </div>
+            <div class="text-xs text-slate-400">
+              Plattform: <strong class="text-slate-200">{{ p.platform }}</strong> ·
+              Kategorie: <strong class="text-slate-200">{{ p.category }}</strong> ·
+              Intervall: {{ p.scan_interval_min }} Min ·
+              Alert ≥ {{ p.min_score_for_alert }} ·
+              Webhook-Env: <code>{{ p.discord_webhook_env_key or ('DISCORD_WEBHOOK_' + p.category|upper) }}</code>
+            </div>
+            <div class="text-[11px] text-slate-500">
+              Zielpreis: {{ "%.0f €"|format(p.target_price) if p.target_price else "-" }} ·
+              Letzter Scan: {{ p.last_scanned_at.strftime("%Y-%m-%d %H:%M UTC") if p.last_scanned_at else "Noch nie" }}
+            </div>
+          </div>
+          <div class="flex items-center gap-2 text-xs shrink-0">
+            <form method="post" action="/api/scan/run">
+              <input type="hidden" name="profile_id" value="{{ p.id }}" />
+              <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30">
+                Scan
+              </button>
+            </form>
+            <form method="post" action="/watchlists/{{ p.id }}/toggle">
+              <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">
+                {{ "Pausieren" if p.is_active else "Aktivieren" }}
+              </button>
+            </form>
+            <form method="post" action="/watchlists/{{ p.id }}/delete" onsubmit="return confirm('Suchprofil wirklich loeschen?');">
+              <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300">
+                Loeschen
+              </button>
+            </form>
+          </div>
+        </div>
+      {% else %}
+        <p class="text-sm text-slate-400">Noch keine Suchprofile vorhanden.</p>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+
+<!-- Scan Logs -->
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+  <h2 class="text-base font-semibold mb-3">🧾 Letzte Scan-Logs</h2>
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-xs">
+      <thead class="text-slate-400 border-b border-slate-800">
+        <tr>
+          <th class="py-2 pr-3">Zeit (UTC)</th>
+          <th class="py-2 pr-3">Profil</th>
+          <th class="py-2 pr-3">Plattform</th>
+          <th class="py-2 pr-3">Status</th>
+          <th class="py-2 pr-3">Gefunden / Neu / Update</th>
+          <th class="py-2 pr-3">Dauer</th>
+          <th class="py-2">Hinweis</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800">
+        {% for log in logs %}
+          <tr>
+            <td class="py-2 pr-3 font-mono text-slate-400">{{ log.created_at.strftime("%Y-%m-%d %H:%M:%S") if log.created_at else "-" }}</td>
+            <td class="py-2 pr-3 text-slate-200">{{ log.profile.name if log.profile else log.profile_id }}</td>
+            <td class="py-2 pr-3 uppercase text-slate-400">{{ log.platform }}</td>
+            <td class="py-2 pr-3">
+              <span class="px-2 py-0.5 rounded font-semibold
+                {% if log.status == 'ok' %}bg-emerald-500/20 text-emerald-300
+                {% elif log.status == 'blocked' %}bg-amber-500/20 text-amber-300
+                {% else %}bg-rose-500/20 text-rose-300{% endif %}">
+                {{ log.status }}
+              </span>
+            </td>
+            <td class="py-2 pr-3">{{ log.found_count }} / {{ log.new_count }} / {{ log.updated_count }}</td>
+            <td class="py-2 pr-3 font-mono text-slate-400">{{ log.duration_ms }} ms</td>
+            <td class="py-2 text-slate-400">{{ log.error_message or "-" }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" class="py-4 text-slate-500">Noch keine Scan-Logs vorhanden.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
