@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import re
+import time
 from typing import Any, TYPE_CHECKING
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -33,27 +35,58 @@ DEFAULT_HEADERS = {
 class WillhabenAdapter(BasePlatformAdapter):
     """
     Liest Willhaben-Suchergebnisse aus der eingebetteten __NEXT_DATA__ JSON-Struktur.
-    - Stufe 1 (Liste): Baseline holt bis zu max_baseline_pages, Delta-Scan nur 1-2 Seiten.
-    - Stufe 2 (Detail): Optionaler Abruf der Detailseite fuer Beschreibung/Zustand.
+    - Unterstuetzt sowohl einzelne `query_url` als auch kommagetrennte `keywords`
+      (jedes Keyword wird einzeln abgefragt und per `external_id` dedupliziert).
+    - Stufe 1 (Liste): Baseline holt bis zu max_baseline_pages (bei Multi-Keyword 2),
+      Delta-Scan nur die neuesten 1-2 Seiten.
+    - Stufe 2 (Detail): Optionaler Abruf der Detailseite nur fuer neue/geaenderte Inserate.
     """
 
     platform_name = "willhaben"
 
-    def __init__(self, timeout_sec: float = 15.0, max_baseline_pages: int = 5, delta_pages: int = 2):
+    def __init__(
+        self,
+        timeout_sec: float = 15.0,
+        max_baseline_pages: int = 4,
+        delta_pages: int = 2,
+        rows_per_page: int = 30,
+        request_delay_range: tuple[float, float] = (0.30, 0.65),
+    ):
         self.timeout_sec = timeout_sec
         self.max_baseline_pages = max_baseline_pages
         self.delta_pages = delta_pages
+        self.rows_per_page = rows_per_page
+        self.request_delay_range = request_delay_range
 
-    def _build_page_url(self, profile: "SearchProfile", page: int) -> str:
+    @staticmethod
+    def split_keywords(raw_keywords: str | None) -> list[str]:
+        if not raw_keywords:
+            return [""]
+        parts = [kw.strip() for kw in raw_keywords.split(",") if kw.strip()]
+        # Duplikate (case-insensitiv) unter Beibehaltung der Reihenfolge entfernen
+        unique: list[str] = []
+        seen: set[str] = set()
+        for kw in parts:
+            low = kw.lower()
+            if low not in seen:
+                seen.add(low)
+                unique.append(kw)
+        return unique or [""]
+
+    def _build_page_url(self, profile: "SearchProfile", page: int, keyword: str | None = None) -> str:
         if profile.query_url:
             parsed = urlparse(profile.query_url)
             params = dict(parse_qsl(parsed.query, keep_blank_values=True))
             params["page"] = str(page)
-            # Standardmaessig nach neuesten Inseraten sortieren (sort=1), falls nicht gesetzt
             params.setdefault("sort", "1")
             return urlunparse(parsed._replace(query=urlencode(params)))
 
-        params = {"keyword": profile.keywords or "", "sort": "1", "page": str(page), "rows": "30"}
+        params: dict[str, str] = {
+            "keyword": keyword if keyword is not None else (profile.keywords or ""),
+            "sort": "1",
+            "page": str(page),
+            "rows": str(self.rows_per_page),
+        }
         if profile.min_price is not None:
             params["PRICE_FROM"] = str(int(profile.min_price))
         if profile.max_price is not None:
@@ -67,43 +100,63 @@ class WillhabenAdapter(BasePlatformAdapter):
         is_baseline: bool = False,
         scan_tick: int = 0,
     ) -> ScanResult:
-        max_pages = self.max_baseline_pages if is_baseline else self.delta_pages
+        keywords = [None] if profile.query_url else self.split_keywords(profile.keywords)
+        is_multi_kw = len(keywords) > 1
+
+        if is_multi_kw:
+            # Bei vielen kommagetrennten Keywords pro Profil sparsam bleiben (verhindert 429/Timeouts)
+            max_pages = 2 if is_baseline else 1
+        else:
+            max_pages = self.max_baseline_pages if is_baseline else self.delta_pages
+
         collected: list[RawListing] = []
         seen_ids: set[str] = set()
+        all_queries_exhausted = True
+        request_count = 0
 
         try:
             with httpx.Client(headers=DEFAULT_HEADERS, timeout=self.timeout_sec, follow_redirects=True) as client:
-                for page in range(1, max_pages + 1):
-                    url = self._build_page_url(profile, page)
-                    resp = client.get(url)
+                for kw in keywords:
+                    kw_exhausted = False
+                    for page in range(1, max_pages + 1):
+                        if request_count > 0:
+                            time.sleep(random.uniform(*self.request_delay_range))
 
-                    if resp.status_code in (403, 429):
-                        return ScanResult(
-                            listings=collected,
-                            is_complete=False,
-                            status="blocked",
-                            error_message=f"HTTP {resp.status_code} auf Seite {page}",
-                        )
-                    resp.raise_for_status()
+                        url = self._build_page_url(profile, page, keyword=kw)
+                        resp = client.get(url)
+                        request_count += 1
 
-                    page_items = self._parse_next_data(resp.text)
-                    if not page_items:
-                        break
+                        if resp.status_code in (403, 429):
+                            return ScanResult(
+                                listings=collected,
+                                is_complete=False,
+                                status="blocked",
+                                error_message=f"HTTP {resp.status_code} bei Keyword={kw!r} Seite {page}",
+                            )
+                        resp.raise_for_status()
 
-                    new_on_page = 0
-                    for item in page_items:
-                        if item.external_id not in seen_ids:
-                            seen_ids.add(item.external_id)
-                            collected.append(item)
-                            new_on_page += 1
+                        page_items = self._parse_next_data(resp.text)
+                        if not page_items:
+                            kw_exhausted = True
+                            break
 
-                    # Keine neuen Treffer mehr -> Ende der Pagination erreicht
-                    if new_on_page == 0:
-                        break
+                        new_on_page = 0
+                        for item in page_items:
+                            if item.external_id not in seen_ids:
+                                seen_ids.add(item.external_id)
+                                collected.append(item)
+                                new_on_page += 1
 
-            # Bei Delta-Scans ist die Ergebnisliste ggf. nicht vollstaendig ueber alle Seiten
-            # -> nur bei Baseline oder kleiner Ergebnismenge komplett werten.
-            is_complete = is_baseline or len(collected) < (max_pages * 25)
+                        # Weniger als volle Seite -> alle Treffer fuer dieses Keyword erfasst
+                        if len(page_items) < (self.rows_per_page - 2) or new_on_page == 0:
+                            kw_exhausted = True
+                            break
+
+                    if not kw_exhausted:
+                        all_queries_exhausted = False
+
+            # Sold-Tracker darf missed_scans nur hochzaehlen, wenn alle Ergebnisse komplett erfasst wurden
+            is_complete = is_baseline or all_queries_exhausted
             return ScanResult(listings=collected, is_complete=is_complete, status="ok")
 
         except httpx.HTTPError as exc:
@@ -238,7 +291,6 @@ class WillhabenAdapter(BasePlatformAdapter):
         cleaned = re.sub(r"[^\d,\.]", "", raw)
         if not cleaned:
             return None
-        # Deutsches Format "1.250,50" -> "1250.50"
         if "," in cleaned and "." in cleaned:
             cleaned = cleaned.replace(".", "").replace(",", ".")
         elif "," in cleaned:

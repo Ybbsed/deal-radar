@@ -14,7 +14,6 @@ def _normalize_database_url(raw_url: str | None) -> str:
     if not raw_url or not raw_url.strip():
         return "sqlite:///./local_dev.db"
     url = raw_url.strip()
-    # Manche Cloud-Provider liefern noch das aeltere "postgres://" Prefix
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
     return url
@@ -28,6 +27,9 @@ class Settings:
     discord_top_deal_score: int
     discord_price_drop_min_pct: float
     gdrive_folder_id: str | None
+    gdrive_client_id: str | None
+    gdrive_client_secret: str | None
+    gdrive_refresh_token: str | None
     gdrive_service_account_json: str | None
     archive_after_days: int
     archive_cache_dir: Path
@@ -39,8 +41,17 @@ class Settings:
         return self.database_url.startswith("sqlite")
 
     @property
+    def has_gdrive_oauth(self) -> bool:
+        return bool(
+            self.gdrive_folder_id
+            and self.gdrive_client_id
+            and self.gdrive_client_secret
+            and self.gdrive_refresh_token
+        )
+
+    @property
     def has_gdrive_credentials(self) -> bool:
-        return bool(self.gdrive_folder_id and self.gdrive_service_account_json)
+        return self.has_gdrive_oauth or bool(self.gdrive_folder_id and self.gdrive_service_account_json)
 
 
 def get_settings() -> Settings:
@@ -51,6 +62,9 @@ def get_settings() -> Settings:
         discord_top_deal_score=int(os.getenv("DISCORD_TOP_DEAL_SCORE", "80")),
         discord_price_drop_min_pct=float(os.getenv("DISCORD_PRICE_DROP_MIN_PCT", "10")),
         gdrive_folder_id=os.getenv("GDRIVE_FOLDER_ID") or None,
+        gdrive_client_id=os.getenv("GDRIVE_CLIENT_ID") or None,
+        gdrive_client_secret=os.getenv("GDRIVE_CLIENT_SECRET") or None,
+        gdrive_refresh_token=os.getenv("GDRIVE_REFRESH_TOKEN") or None,
         gdrive_service_account_json=os.getenv("GDRIVE_SERVICE_ACCOUNT_JSON") or None,
         archive_after_days=int(os.getenv("ARCHIVE_AFTER_DAYS", "30")),
         archive_cache_dir=Path(os.getenv("ARCHIVE_CACHE_DIR", "./archive_cache")),

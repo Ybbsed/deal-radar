@@ -20,6 +20,7 @@ from app.scoring import calculate_deal_score, refresh_db_medians, resolve_refere
 logger = logging.getLogger(__name__)
 
 SOLD_MISSED_SCANS_THRESHOLD = 3
+MAX_DETAIL_FETCHES_PER_PROFILE = 15
 
 
 def compute_content_hash(external_id: str, price: float, title: str) -> str:
@@ -35,10 +36,18 @@ def is_profile_due(profile: SearchProfile, now: datetime, jitter_ratio: float, f
         if profile.last_scanned_at.tzinfo
         else profile.last_scanned_at.replace(tzinfo=timezone.utc)
     )
-    # Kleiner Zufalls-Jitter (+/- jitter_ratio), damit Requests nicht stur taktgenau feuern
     factor = random.uniform(max(0.5, 1.0 - jitter_ratio), 1.0 + jitter_ratio)
     due_at = last + timedelta(minutes=profile.scan_interval_min * factor)
     return now >= due_at
+
+
+def _normalize_exclude_keywords(raw_excludes: list[str] | str | None) -> list[str]:
+    """Schuetzt vor String-Eintraegen in der JSON-Spalte (sonst wuerde zeichenweise gefiltert!)."""
+    if not raw_excludes:
+        return []
+    if isinstance(raw_excludes, str):
+        return [x.strip().lower() for x in raw_excludes.split(",") if x.strip()]
+    return [str(x).strip().lower() for x in raw_excludes if str(x).strip()]
 
 
 def passes_profile_filters(profile: SearchProfile, item: RawListing) -> bool:
@@ -47,12 +56,11 @@ def passes_profile_filters(profile: SearchProfile, item: RawListing) -> bool:
     if profile.max_price is not None and item.price > profile.max_price:
         return False
 
-    excludes = profile.exclude_keywords or []
+    excludes = _normalize_exclude_keywords(profile.exclude_keywords)
     if excludes:
         haystack = f"{item.title} {item.description_short or ''}".lower()
-        for bad_kw in excludes:
-            kw = str(bad_kw).strip().lower()
-            if kw and kw in haystack:
+        for kw in excludes:
+            if kw in haystack:
                 return False
     return True
 
@@ -110,7 +118,6 @@ def scan_profile(
         or 0
     )
 
-    # Deduplizierung gleicher Suchanfragen innerhalb desselben Worker-Laufs
     query_key = (
         profile.platform.lower(),
         (profile.query_url or profile.keywords or f"profile:{profile.id}").strip().lower(),
@@ -130,6 +137,7 @@ def scan_profile(
     new_count = 0
     updated_count = 0
     found_count = 0
+    detail_fetches = 0
 
     if scan_result.status == "ok":
         _refresh_geizhals_reference_if_needed(db, profile)
@@ -151,8 +159,14 @@ def scan_profile(
             )
 
             if existing is None:
-                # Stufe 2 (Detail-Cache): Detailseite nur abrufen, wenn external_id neu ist
-                enriched = adapter.fetch_detail(raw)
+                # Stufe 2 (Detail-Cache): Beim initialen Baseline-Scan sparen wir Detail-Requests;
+                # bei Delta-Scans laden wir Details fuer neue Inserate (gedeckelt gegen Rate-Limits).
+                if not is_baseline and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
+                    enriched = adapter.fetch_detail(raw)
+                    detail_fetches += 1
+                else:
+                    enriched = raw
+
                 score_info = calculate_deal_score(
                     price=enriched.price,
                     title=enriched.title,
@@ -189,11 +203,12 @@ def scan_profile(
                 db.add(PriceHistory(listing_id=listing.id, price=listing.price, recorded_at=now))
                 new_count += 1
 
-                msg_id = notifier.notify_new_deal(profile, listing, score_info)
-                if msg_id:
-                    listing.discord_message_id = msg_id
+                # Bei echten Plattformen den ersten Baseline-Scan ohne Discord-Spam einlesen
+                if not is_baseline or profile.platform.lower() == "mock":
+                    msg_id = notifier.notify_new_deal(profile, listing, score_info)
+                    if msg_id:
+                        listing.discord_message_id = msg_id
             else:
-                # Bekanntes Inserat wieder gesehen -> missed_scans zuruecksetzen
                 existing.last_seen_at = now
                 existing.missed_scans = 0
                 if existing.status == "removed_or_sold":
@@ -201,12 +216,15 @@ def scan_profile(
                     existing.removed_at = None
                     existing.time_online_minutes = None
 
-                # Stufe 2 (Detail-Cache): nur bei geaendertem Preis oder content_hash nachladen/updaten
                 price_changed = abs(existing.price - raw.price) > 0.001
                 hash_changed = existing.content_hash != content_hash
 
                 if price_changed or hash_changed:
-                    enriched = adapter.fetch_detail(raw)
+                    if detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
+                        enriched = adapter.fetch_detail(raw)
+                        detail_fetches += 1
+                    else:
+                        enriched = raw
                     old_price = existing.price
 
                     if price_changed:
@@ -239,8 +257,7 @@ def scan_profile(
                     if price_changed and existing.price < old_price:
                         notifier.notify_price_drop(profile, existing, old_price, score_info)
 
-        # Sold-Tracking: NUR bei vollstaendigem, fehlerfreiem Scan fehlende Inserate hochzaehlen
-        if scan_result.is_complete:
+        if scan_result.is_complete and not is_baseline:
             active_listings = list(
                 db.scalars(
                     select(Listing).where(
@@ -273,7 +290,6 @@ def scan_profile(
         db.flush()
         refresh_db_medians(db, profile.id)
 
-        # Nach dem ersten Baseline-Scan Scores gegen den frisch berechneten DB-Median aktualisieren
         if is_baseline:
             ref_price, ref_source = resolve_reference_price(db, profile)
             if ref_price is not None:
@@ -289,6 +305,12 @@ def scan_profile(
                         is_new=True,
                     )
                     listing.deal_score = re_score.score
+            if profile.platform.lower() != "mock":
+                logger.info(
+                    "Baseline-Scan fuer '%s' abgeschlossen (%d Inserate gespeichert; Discord-Alerts starten ab dem naechsten Delta-Scan).",
+                    profile.name,
+                    new_count,
+                )
 
     duration_ms = int((time.perf_counter() - started) * 1000)
     log_entry = ScanLog(
@@ -334,12 +356,17 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
         profiles = list(db.scalars(stmt.order_by(SearchProfile.id)))
 
         if not profiles:
-            logger.info("Keine aktiven Suchprofile gefunden. Tipp: `python -m app.seed` ausfuehren.")
+            logger.info("Keine aktiven Suchprofile gefunden. Tipp: `python -m app.seed_profiles` ausfuehren.")
             return logs
 
         for profile in profiles:
             if not is_profile_due(profile, now, settings.scan_jitter_ratio, force=force):
-                logger.debug("Profil #%d '%s' noch nicht faellig (Intervall %d Min).", profile.id, profile.name, profile.scan_interval_min)
+                logger.debug(
+                    "Profil #%d '%s' noch nicht faellig (Intervall %d Min).",
+                    profile.id,
+                    profile.name,
+                    profile.scan_interval_min,
+                )
                 continue
             log_entry = scan_profile(db, profile, notifier, query_cache)
             logs.append(log_entry)
