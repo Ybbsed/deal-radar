@@ -35,7 +35,7 @@ def _format_remaining(ends_at: datetime | None) -> str:
 class DiscordNotifier:
     """
     Sendet Deal-, Price-Drop- und Last-Minute-Auktions-Alerts an Discord-Webhooks.
-    Ist kein Webhook konfiguriert, wird sauber im Terminal-Dry-Run geloggt (kein Crash).
+    Unterstuetzt optionale 1-Zeiler-Einschaetzungen des Gemini KI-Gatekeepers (`ai_note`).
     """
 
     def __init__(self, timeout_sec: float = 10.0, max_retries: int = 3):
@@ -64,6 +64,8 @@ class DiscordNotifier:
         profile: SearchProfile,
         listing: Listing,
         score_info: ScoreResult,
+        *,
+        ai_note: str | None = None,
     ) -> str | None:
         if listing.deal_score < profile.min_score_for_alert:
             return None
@@ -73,6 +75,7 @@ class DiscordNotifier:
             listing=listing,
             score_info=score_info,
             alert_type="NEW_DEAL",
+            ai_note=ai_note,
         )
         sent_urls: set[str] = set()
         cat_url, channel_label = self.resolve_profile_webhook(profile)
@@ -94,18 +97,15 @@ class DiscordNotifier:
         score_info: ScoreResult,
         *,
         is_ending_soon: bool = False,
+        ai_note: str | None = None,
     ) -> str | None:
-        """
-        Eigener Flipping-Alert fuer Auktionen & Liquidierungen:
-        Zeigt Gebot, realen Effektivpreis (inkl. Aufgeld + USt.), Restzeit & Abholort.
-        """
         eff = listing.effective_price if listing.effective_price is not None else listing.price
         prem = listing.buyer_premium_pct or 0.0
         vat = listing.vat_pct or 0.0
         rem_str = _format_remaining(listing.ends_at)
 
         prefix = f"⏰ ENDET BALD ({rem_str})" if is_ending_soon else f"🔨 LIQUIDIERUNG (Score {listing.deal_score}/100)"
-        color = 0xEF4444 if is_ending_soon else 0x8B5CF6  # Rot bei Endspurt, Violett bei neuem Los
+        color = 0xEF4444 if is_ending_soon else 0x8B5CF6
 
         fee_note = "0 % Gebühren!" if (prem == 0 and vat == 0) else f"+{prem:.0f}% Aufgeld, +{vat:.0f}% USt."
         fields = [
@@ -116,13 +116,15 @@ class DiscordNotifier:
             {"name": "Abholort / Versand", "value": listing.location or "Österreich", "inline": True},
             {"name": "Gebote / Score", "value": f"{listing.bid_count if listing.bid_count is not None else '?'} Gebote · Score {listing.deal_score}", "inline": True},
         ]
+        if ai_note:
+            fields.append({"name": "KI-Check", "value": ai_note[:200], "inline": False})
 
         embed: dict[str, Any] = {
             "title": f"{prefix}: {listing.title[:170]}",
             "url": listing.url,
             "color": color,
             "fields": fields,
-            "footer": {"text": f"AT-Deal-Radar Liquidierungen | {profile.name}"},
+            "footer": {"text": f"Deal-Radar Liquidierungen | {profile.name}"},
         }
         if listing.description_short:
             embed["description"] = listing.description_short[:240]
@@ -132,7 +134,6 @@ class DiscordNotifier:
         cat_url, channel_label = self.resolve_profile_webhook(profile)
         msg_id = self._dispatch(cat_url, channel_label, embed)
 
-        # Sehr starke Last-Minute-Schnapper optional auch in #top-deals spiegeln
         if is_ending_soon and listing.deal_score >= self.settings.discord_top_deal_score:
             top_url = self.settings.discord_webhook_top_deals
             if top_url and top_url != cat_url:
@@ -146,6 +147,8 @@ class DiscordNotifier:
         listing: Listing,
         old_price: float,
         score_info: ScoreResult,
+        *,
+        ai_note: str | None = None,
     ) -> str | None:
         if old_price <= 0 or listing.price >= old_price:
             return None
@@ -161,6 +164,7 @@ class DiscordNotifier:
             alert_type="PRICE_DROP",
             old_price=old_price,
             drop_pct=drop_pct,
+            ai_note=ai_note,
         )
 
         drop_url = self.settings.discord_webhook_price_drops
@@ -179,6 +183,7 @@ class DiscordNotifier:
         alert_type: str,
         old_price: float | None = None,
         drop_pct: float | None = None,
+        ai_note: str | None = None,
     ) -> dict[str, Any]:
         if alert_type == "PRICE_DROP":
             color = 0xF59E0B
@@ -211,6 +216,8 @@ class DiscordNotifier:
                 "inline": True,
             },
         ]
+        if ai_note:
+            fields.append({"name": "KI-Check", "value": ai_note[:200], "inline": False})
 
         embed: dict[str, Any] = {
             "title": f"{prefix}: {listing.title[:180]}",
@@ -218,7 +225,7 @@ class DiscordNotifier:
             "color": color,
             "fields": fields,
             "footer": {
-                "text": f"AT-Deal-Radar | {profile.name} ({profile.category}) | {listing.platform}"
+                "text": f"Deal-Radar | {profile.name} ({profile.category}) | {listing.platform}"
             },
         }
         if listing.description_short:
@@ -239,7 +246,7 @@ class DiscordNotifier:
             return None
 
         target_url = f"{webhook_url}{'&' if '?' in webhook_url else '?'}wait=true"
-        payload = {"username": "AT-Deal-Radar", "embeds": [embed]}
+        payload = {"username": "Deal-Radar", "embeds": [embed]}
 
         for attempt in range(1, self.max_retries + 1):
             try:

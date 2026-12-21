@@ -18,6 +18,7 @@ from app.adapters import (
     compute_effective_price,
     get_platform_adapter,
 )
+from app.ai_filter import AIGatekeeper
 from app.config import configure_logging, get_settings
 from app.database import SessionLocal, init_db
 from app.filters import matches_profile_excludes, matches_profile_relevance
@@ -55,7 +56,6 @@ def is_profile_due(profile: SearchProfile, now: datetime, jitter_ratio: float, f
 
 
 def passes_profile_filters(profile: SearchProfile, item: RawListing) -> bool:
-    # Bei Auktionen gegen den realen Effektivpreis (inkl. Aufgeld + USt.) pruefen!
     compare_price = item.effective_price if (item.is_auction and item.effective_price is not None) else item.price
     if profile.min_price is not None and compare_price < profile.min_price:
         return False
@@ -112,6 +112,7 @@ def scan_profile(
     db: Session,
     profile: SearchProfile,
     notifier: DiscordNotifier,
+    gatekeeper: AIGatekeeper,
     query_cache: dict[tuple, ScanResult],
 ) -> ScanLog:
     started = time.perf_counter()
@@ -251,7 +252,6 @@ def scan_profile(
                     existing.removed_at = None
                     existing.time_online_minutes = None
 
-                # Auktions-Metadaten laufend aktuell halten (Restzeit / Gebote)
                 if is_auc:
                     existing.is_auction = True
                     if raw.ends_at is not None:
@@ -301,36 +301,72 @@ def scan_profile(
                     existing.deal_score = score_info.score
                     updated_count += 1
 
-                    # Bei Kleinanzeigen: Preissenkungs-Alert. (Bei Auktionen steigen Gebote.)
-                    if not is_auc and price_changed and existing.price < old_price:
+                    if not is_auc and price_changed and existing.price < old_price and existing.status != "dismissed":
                         notifier.notify_price_drop(profile, existing, old_price, score_info)
 
-        # Alle neuen Listings in EINEM Flush speichern -> IDs fuer PriceHistory verfuegbar
+        # Alle neuen Listings speichern & Alert-Kandidaten gesammelt durch den KI-Gatekeeper jagen
         if newly_created:
             db.flush()
-            for listing, score_info in newly_created:
+            for listing, _ in newly_created:
                 db.add(PriceHistory(listing_id=listing.id, price=listing.price, recorded_at=now))
-                if not is_baseline or profile.platform.lower() == "mock":
+
+            if not is_baseline or profile.platform.lower() == "mock":
+                alert_queue: list[tuple[Listing, object, bool]] = []
+                for listing, score_info in newly_created:
                     if listing.is_auction:
-                        # Bei Auktionen mit bekanntem ends_at KEIN Startgebot-Spam Tage vorher!
                         ending_soon = _is_auction_ending_soon(
                             listing.ends_at, now, settings.auction_alert_minutes_before_end
                         )
                         if ending_soon or (
                             listing.ends_at is None and listing.deal_score >= profile.min_score_for_alert
                         ):
-                            msg_id = notifier.notify_auction_alert(
-                                profile, listing, score_info, is_ending_soon=ending_soon
+                            alert_queue.append((listing, score_info, ending_soon))
+                    elif listing.deal_score >= profile.min_score_for_alert:
+                        alert_queue.append((listing, score_info, False))
+
+                if alert_queue:
+                    ai_decisions = gatekeeper.evaluate_batch(
+                        profile_name=profile.name,
+                        category=profile.category,
+                        candidates=[
+                            {
+                                "id": l.external_id,
+                                "platform": l.platform,
+                                "title": l.title,
+                                "price": l.price,
+                                "effective_price": l.effective_price,
+                                "description": l.description_short,
+                                "score": l.deal_score,
+                            }
+                            for l, _, _ in alert_queue
+                        ],
+                    )
+
+                    for listing, score_info, ending_soon in alert_queue:
+                        decision = ai_decisions.get(listing.external_id)
+                        if decision and not decision.keep:
+                            listing.status = "dismissed"
+                            logger.info(
+                                "KI-Gatekeeper aussortiert | '%s' (%.2f €) | Grund: %s",
+                                listing.title[:65],
+                                listing.price,
+                                decision.reason or "unpassend",
                             )
-                            if msg_id:
-                                listing.discord_message_id = msg_id
-                    else:
-                        msg_id = notifier.notify_new_deal(profile, listing, score_info)
+                            continue
+
+                        ai_note = decision.reason if decision else None
+                        if listing.is_auction:
+                            msg_id = notifier.notify_auction_alert(
+                                profile, listing, score_info, is_ending_soon=ending_soon, ai_note=ai_note
+                            )
+                        else:
+                            msg_id = notifier.notify_new_deal(
+                                profile, listing, score_info, ai_note=ai_note
+                            )
                         if msg_id:
                             listing.discord_message_id = msg_id
 
-        # Last-Minute-Auktions-Check fuer bereits gespeicherte aktive Auktionen,
-        # die JETZT ins Endspurt-Fenster (<= 90 Min vor Schluss) rutschen!
+        # Last-Minute-Auktions-Check fuer bereits gespeicherte aktive Auktionen
         if is_auction_platform and not is_baseline:
             window_end = now + timedelta(minutes=settings.auction_alert_minutes_before_end)
             ending_candidates = list(
@@ -346,6 +382,7 @@ def scan_profile(
                     )
                 )
             )
+            eligible_ending = []
             for auc in ending_candidates:
                 eff = auc.effective_price if auc.effective_price is not None else auc.price
                 under_target = profile.target_price is not None and eff <= profile.target_price
@@ -360,11 +397,45 @@ def scan_profile(
                         first_seen_at=auc.first_seen_at,
                         is_new=False,
                     )
-                    msg_id = notifier.notify_auction_alert(profile, auc, sc, is_ending_soon=True)
+                    eligible_ending.append((auc, sc))
+
+            if eligible_ending:
+                ai_end = gatekeeper.evaluate_batch(
+                    profile_name=profile.name,
+                    category=profile.category,
+                    candidates=[
+                        {
+                            "id": a.external_id,
+                            "platform": a.platform,
+                            "title": a.title,
+                            "price": a.price,
+                            "effective_price": a.effective_price,
+                            "description": a.description_short,
+                            "score": a.deal_score,
+                        }
+                        for a, _ in eligible_ending
+                    ],
+                )
+                for auc, sc in eligible_ending:
+                    dec = ai_end.get(auc.external_id)
+                    if dec and not dec.keep:
+                        auc.status = "dismissed"
+                        logger.info(
+                            "KI-Gatekeeper (Auktion) aussortiert | '%s' | Grund: %s",
+                            auc.title[:65],
+                            dec.reason or "unpassend",
+                        )
+                        continue
+                    msg_id = notifier.notify_auction_alert(
+                        profile,
+                        auc,
+                        sc,
+                        is_ending_soon=True,
+                        ai_note=dec.reason if dec else None,
+                    )
                     if msg_id:
                         auc.discord_message_id = msg_id
 
-            # Abgelaufene Auktionen sauber auf removed_or_sold setzen
             expired = list(
                 db.scalars(
                     select(Listing).where(
@@ -464,9 +535,15 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
     init_db()
     settings = get_settings()
     notifier = DiscordNotifier()
+    gatekeeper = AIGatekeeper()
     now = utcnow()
     logs: list[ScanLog] = []
     query_cache: dict[tuple, ScanResult] = {}
+
+    if gatekeeper.is_active:
+        logger.info("KI-Gatekeeper aktiv (Modell: %s).", settings.gemini_model)
+    else:
+        logger.info("KI-Gatekeeper inaktiv (kein GEMINI_API_KEY gesetzt - normale Filter laufen weiter).")
 
     with SessionLocal() as db:
         stmt = select(SearchProfile).where(SearchProfile.is_active.is_(True))
@@ -487,7 +564,7 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
                     profile.scan_interval_min,
                 )
                 continue
-            log_entry = scan_profile(db, profile, notifier, query_cache)
+            log_entry = scan_profile(db, profile, notifier, gatekeeper, query_cache)
             logs.append(log_entry)
 
     return logs
@@ -495,7 +572,7 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
 
 def main() -> None:
     configure_logging()
-    parser = argparse.ArgumentParser(description="AT-Deal-Radar zustandsloser Scan-Worker")
+    parser = argparse.ArgumentParser(description="Deal-Radar zustandsloser Scan-Worker")
     parser.add_argument("--run-once", action="store_true", default=True)
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--profile-id", type=int, default=None)
