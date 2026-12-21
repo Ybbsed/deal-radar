@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.adapters import GeizhalsAdapter, RawListing, ScanResult, get_platform_adapter
 from app.config import configure_logging, get_settings
 from app.database import SessionLocal, init_db
-from app.filters import matches_profile_excludes
+from app.filters import matches_profile_excludes, matches_profile_relevance
 from app.models import Listing, PriceHistory, ReferencePrice, ScanLog, SearchProfile, utcnow
 from app.notifier import DiscordNotifier
 from app.scoring import calculate_deal_score, refresh_db_medians, resolve_reference_price
@@ -48,6 +48,8 @@ def passes_profile_filters(profile: SearchProfile, item: RawListing) -> bool:
     if profile.max_price is not None and item.price > profile.max_price:
         return False
     if matches_profile_excludes(item.title, item.description_short, profile.exclude_keywords):
+        return False
+    if not matches_profile_relevance(profile.name, profile.category, item.title, item.description_short):
         return False
     return True
 

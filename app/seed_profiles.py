@@ -9,7 +9,6 @@ from app.models import SearchProfile
 
 logger = logging.getLogger(__name__)
 
-# Erweiterter Kleidungs-Ausschluss fuer Pokemon (Spielzeug / Pluesch / Figuren bleiben erlaubt!)
 POKEMON_CLOTHING_EXCLUDES: list[str] = [
     "kleidung", "bekleidung", "kinderkleidung", "kinderbekleidung",
     "anzug", "kinderanzug", "kinder anzug", "onesie", "einteiler", "overall",
@@ -26,6 +25,13 @@ POKEMON_CLOTHING_EXCLUDES: list[str] = [
 POKEMON_CARD_EXCLUDES: list[str] = [
     "karte", "karten", "tcg", "booster", "display", "holo",
     "psa", "grading", "sammelkarten", "etb", "top trainer box",
+]
+
+BOOK_JUNK_EXCLUDES: list[str] = [
+    "hörbuch", "hoerbuch", "cd", "dvd", "esoterik", "astrologie", "horoskop",
+    "tarot", "engel", "chakra", "reiki", "homöopathie", "biografie", "biographie",
+    "kochbuch", "diät", "abnehmen", "ratgeber", "schulbuch", "lehrbuch", "lexikon",
+    "kalender", "zeitschrift", "magazin",
 ]
 
 BASE_PROFILES = [
@@ -145,20 +151,24 @@ BASE_PROFILES = [
         "max_price": 250.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_TECH",
     },
-    # --- PC HARDWARE UPGRADES (pausiert, bis exakte Build-Specs eingetragen sind -> kein Downgrade-Bloat!) ---
+    # --- PC HARDWARE UPGRADES (strikt ueber i9-9900K + RTX 2080 Ti + 32GB + 1.6TB -> KEINE Downgrades!) ---
     {
         "name": "PC Hardware Schnapper",
         "category": "tech",
         "platforms": ["willhaben"],
-        "keywords": "geforce rtx 40,geforce rtx 50,radeon rx 7,radeon rx 9,ryzen 7,ryzen 9,nvme 2tb,nvme 4tb",
+        "keywords": (
+            "rtx 4070 super,rtx 4070 ti,rtx 4080,rtx 4090,rtx 5070,rtx 5080,"
+            "rx 7900 xt,rx 7900 xtx,rx 9070 xt,"
+            "ryzen 7800x3d,ryzen 9800x3d,am5 bundle,nvme 2tb,nvme 4tb"
+        ),
         "exclude_keywords": [
             "defekt", "bastler", "ovp", "verpackung", "karton", "lüfter", "kabel",
-            "halskette", "schmuck", "kette", "ohrringe", "armband",
-            "münze", "münzen", "mikrofon", "podcast", "iphone", "handy",
+            "wasserkühler", "waterblock", "ekwb", "halterung", "riser",
+            "halskette", "schmuck", "münze", "mikrofon", "iphone", "handy", "laptop", "notebook",
         ],
-        "min_price": 50.0,
-        "max_price": 600.0,
-        "is_active_override": False,
+        "min_price": 80.0,
+        "max_price": 950.0,
+        "is_active_override": True,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_TECH",
     },
     # --- STEPHEN KING ---
@@ -170,7 +180,7 @@ BASE_PROFILES = [
             "stephen king paket,stephen king konvolut,stephen king sammlung,"
             "steven king,stefen king,stephen king bücher"
         ),
-        "exclude_keywords": ["hörbuch", "cd", "dvd"],
+        "exclude_keywords": BOOK_JUNK_EXCLUDES,
         "min_price": 5.0,
         "max_price": 80.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
@@ -181,9 +191,23 @@ BASE_PROFILES = [
         "category": "books",
         "platforms": ["willhaben", "vinted"],
         "keywords": "one piece manga,manga sammlung,manga konvolut,manga paket,manga komplett,onepiece manga",
-        "exclude_keywords": ["figur", "poster", "karte", "karten", "schlüsselanhänger"],
+        "exclude_keywords": ["figur", "poster", "karte", "karten", "schlüsselanhänger"] + BOOK_JUNK_EXCLUDES,
         "min_price": 10.0,
         "max_price": 200.0,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
+    },
+    # --- GEFRAGTE BUECHER / GOODREADS-WHITELIST (wird gegen app/book_whitelist.json geprueft!) ---
+    {
+        "name": "Gefragte Bücher & Bestseller (Whitelist)",
+        "category": "books",
+        "platforms": ["willhaben"],
+        "keywords": (
+            "brandon sanderson,terry pratchett,herr der ringe buch,dune buch,"
+            "warhammer 40k buch,horus heresy,cixin liu,witcher buch,fantasy bücher paket"
+        ),
+        "exclude_keywords": BOOK_JUNK_EXCLUDES + ["spiel", "ps4", "ps5", "switch", "blu-ray", "figur", "lego"],
+        "min_price": 5.0,
+        "max_price": 90.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
     },
     # --- BLU-RAY ---
@@ -233,10 +257,7 @@ def seed_production_profiles(activate_vinted: bool = False) -> int:
                 db.add(profile)
                 count += 1
         db.commit()
-        logger.info(
-            "ERFOLG: %d Suchprofile sauber in UTF-8 eingetragen.",
-            count,
-        )
+        logger.info("ERFOLG: %d Suchprofile sauber in UTF-8 eingetragen.", count)
         return count
 
 

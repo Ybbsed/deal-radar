@@ -6,7 +6,7 @@ from sqlalchemy import delete, select
 from app.adapters.willhaben_adapter import AUSTRIAN_STATES
 from app.config import configure_logging
 from app.database import SessionLocal, init_db
-from app.filters import is_pokemon_tech_listing, matches_profile_excludes
+from app.filters import is_pokemon_tech_listing, matches_profile_excludes, matches_profile_relevance
 from app.models import Listing, PriceHistory, SearchProfile
 from app.scoring import calculate_deal_score, refresh_db_medians, resolve_reference_price
 from app.seed_profiles import BASE_PROFILES
@@ -22,11 +22,11 @@ def _chunked(seq: list, size: int = 500):
 def run_data_cleanup() -> None:
     """
     Schnelle Bulk-Bereinigung in Neon:
-      1. Synchronisiert Profile (inkl. neuem aktivem 'Home-Server & Office Mini-PCs' Profil
-         und pausiertem 'PC Hardware Schnapper', damit keine alten Mainboards/Downgrades mehr reinlaufen).
-      2. Entfernt alte Bloated-Hardware-Eintraege im pausierten Tech-Profil (Status=active)
-         sowie alle neuen Ausschluesse (z. B. Pokemon Kinderanzug, Handyreparatur-Werbung).
-      3. Berechnet Mediane & Scores neu.
+      1. Synchronisiert alle Profile (inkl. scharfem PC-Upgrade-Profil ueber i9-9900K/2080 Ti
+         und neuem 'Gefragte Bücher & Bestseller (Whitelist)'-Profil).
+      2. Entfernt per Bulk-DELETE alle fachfremden Altlasten (Esoterik, Biografien,
+         alte Mainboards/Downgrades, Handyreparaturen, Tauschen, Kleidung).
+      3. Berechnet Mediane & Scores sauber neu.
     """
     init_db()
 
@@ -39,8 +39,8 @@ def run_data_cleanup() -> None:
             for plat in item["platforms"]:
                 full_name = f"{item['name']} ({plat.capitalize()})"
                 prof = existing_by_name.get(full_name)
+                is_active = bool(item["is_active_override"]) if "is_active_override" in item else (plat != "vinted")
                 if prof is None:
-                    is_active = bool(item["is_active_override"]) if "is_active_override" in item else (plat != "vinted")
                     prof = SearchProfile(
                         name=full_name,
                         category=item["category"],
@@ -67,31 +67,12 @@ def run_data_cleanup() -> None:
                     prof.max_price = item["max_price"]
                     prof.discord_webhook_env_key = item["discord_webhook_env_key"]
                     if "is_active_override" in item:
-                        prof.is_active = bool(item["is_active_override"])
+                        prof.is_active = is_active
+                        # Bei komplett umgestelltem PC-Upgrade-Profil Baseline zuruecksetzen -> kein Discord-Spam
+                        if prof.category == "tech":
+                            prof.last_scanned_at = None
         db.commit()
 
-        # Altes PC-Hardware-Bloat (active Inserate aus dem jetzt pausierten Tech-Profil) sauber leeren,
-        # damit keine alten Asus-Boards / Handyreparaturen mehr den Feed blockieren
-        old_tech = existing_by_name.get("PC Hardware Schnapper (Willhaben)")
-        purged_tech = 0
-        if old_tech and not old_tech.is_active:
-            old_ids = list(
-                db.scalars(
-                    select(Listing.id).where(
-                        Listing.profile_id == old_tech.id,
-                        Listing.status == "active",
-                    )
-                )
-            )
-            for chunk in _chunked(old_ids, 500):
-                db.execute(delete(PriceHistory).where(PriceHistory.listing_id.in_(chunk)))
-                db.execute(delete(Listing).where(Listing.id.in_(chunk)))
-            purged_tech = len(old_ids)
-            if purged_tech:
-                db.commit()
-                logger.info("Alten PC-Hardware-Bloat geleert: %d Inserate entfernt (Profil pausiert bis Build-Specs feststehen).", purged_tech)
-
-        # Pokemon-Tech Reklassifizierung
         pkmn_tech_wh = existing_by_name.get("Pokémon Spiele, Konsolen & Technik (Willhaben)")
         pkmn_gen_wh = existing_by_name.get("Pokémon Spiele & Misspells (Willhaben)")
         moved_to_pkmn_tech = 0
@@ -111,7 +92,7 @@ def run_data_cleanup() -> None:
                 db.commit()
 
         profiles = list(db.scalars(select(SearchProfile).order_by(SearchProfile.id)))
-        total_deleted = purged_tech
+        total_deleted = 0
         total_updated = 0
 
         for profile in profiles:
@@ -127,7 +108,10 @@ def run_data_cleanup() -> None:
                 excluded = matches_profile_excludes(
                     item.title, item.description_short, profile.exclude_keywords
                 )
-                if item.status == "active" and (too_cheap or excluded):
+                irrelevant = not matches_profile_relevance(
+                    profile.name, profile.category, item.title, item.description_short
+                )
+                if item.status == "active" and (too_cheap or excluded or irrelevant):
                     delete_ids.append(item.id)
                 else:
                     keep_items.append(item)

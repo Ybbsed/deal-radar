@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
+
+WHITELIST_PATH = Path(__file__).resolve().parent / "book_whitelist.json"
 
 # Globale Ausschluss-Regeln fuer ALLE Profile (Wortgrenzen-sicher):
-# 1) Tausch-Angebote (ohne "kein Umtausch" / "Austausch" zu blockieren)
-# 2) Briefmarken, Schwarzdrucke & Sammlermuenzen
-# 3) Gewerbliche Reparatur-/Service-/Ankauf-Werbeanzeigen (z. B. Express Handyreparaturen)
 GLOBAL_EXCLUDE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"(?<!um)(?<!aus)(?<!ein)\b("
@@ -47,6 +49,85 @@ POKEMON_TECH_PATTERN = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+
+# Harte Relevanz-Anker pro Profilname (Substrings, case-insensitiv) gegen Willhaben-Volltext-Beifang
+STEPHEN_KING_RE = re.compile(r"\b(stephen\s+king|steven\s+king|stefen\s+king|richard\s+bachman|king)\b", re.IGNORECASE)
+MANGA_RE = re.compile(
+    r"\b(manga\w*|one\s*piece|berserk|naruto|bleach|dragon\s*ball|akira|vagabond|"
+    r"vinland|chainsaw|attack\s+on\s+titan|death\s+note|fullmetal|jujutsu|demon\s+slayer|"
+    r"hunter\s*x\s*hunter|jojo|gantz|punpun|junji\s+ito|manhwa|light\s+novel)\b",
+    re.IGNORECASE,
+)
+BLURAY_RE = re.compile(r"\b(blu[\s\-]?ray\w*|steelbook\w*|4k\s*uhd|uhd)\b", re.IGNORECASE)
+HOMESERVER_RE = re.compile(
+    r"\b(optiplex|thinkcentre|elitedesk|prodesk|nuc|esprimo|mini[\s\-]?pc|n100|n95|n97|"
+    r"synology|qnap|nas|homeserver|home\s*server|proxmox|micro\s*pc|tiny\s*pc)\b",
+    re.IGNORECASE,
+)
+PC_UPGRADE_RE = re.compile(
+    r"\b(rtx\s*40(70|80|90)|rtx\s*50(70|80|90)|rx\s*7900|rx\s*9070|"
+    r"7800x3d|9800x3d|7900x3d|7950x3d|9950x|13700k|14700k|13900k|14900k|"
+    r"am5|b650|x670|x870|b850|2\s*tb|4\s*tb|2tb|4tb)\b",
+    re.IGNORECASE,
+)
+
+
+@lru_cache(maxsize=1)
+def load_book_whitelist() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    if not WHITELIST_PATH.is_file():
+        return (), ()
+    try:
+        data = json.loads(WHITELIST_PATH.read_text(encoding="utf-8"))
+        authors = tuple(str(a).strip().lower() for a in (data.get("authors") or []) if str(a).strip())
+        titles = tuple(str(t).strip().lower() for t in (data.get("titles") or []) if str(t).strip())
+        return authors, titles
+    except Exception:
+        return (), ()
+
+
+def matches_book_whitelist(title: str, description_short: str | None = None) -> bool:
+    authors, titles = load_book_whitelist()
+    if not authors and not titles:
+        return True
+    haystack = f"{title} {description_short or ''}".lower()
+    for term in authors + titles:
+        if len(term) <= 4:
+            if re.search(rf"\b{re.escape(term)}\b", haystack):
+                return True
+        elif term in haystack:
+            return True
+    return False
+
+
+def matches_profile_relevance(
+    profile_name: str,
+    category: str,
+    title: str,
+    description_short: str | None = None,
+) -> bool:
+    """
+    Stellt sicher, dass Willhabens lockere Volltextsuche keinen fachfremden Muell
+    (z. B. Esoterik-Buch oder random Biografie in Stephen King / Manga / Bestseller)
+    durchlaesst.
+    """
+    pname = (profile_name or "").lower()
+    cat = (category or "").lower()
+    haystack = f"{title} {description_short or ''}"
+
+    if "stephen king" in pname:
+        return bool(STEPHEN_KING_RE.search(haystack))
+    if "manga" in pname:
+        return bool(MANGA_RE.search(haystack))
+    if cat == "books" or "bestseller" in pname or "goodreads" in pname:
+        return matches_book_whitelist(title, description_short)
+    if cat == "bluray":
+        return bool(BLURAY_RE.search(haystack))
+    if cat == "homeserver":
+        return bool(HOMESERVER_RE.search(haystack))
+    if cat == "tech" or "pc-upgrade" in pname or "hardware" in pname:
+        return bool(PC_UPGRADE_RE.search(haystack))
+
+    return True
 
 
 def normalize_exclude_keywords(raw_excludes: list[str] | str | None) -> list[str]:

@@ -5,7 +5,11 @@
 *service-account*.json
 *service_account*.json
 *credentials*.json
+*client_secret*.json
+*client-secret*.json
 gdrive_key.json
+token.json
+oauth_token*.json
 
 # Local Databases
 *.db
