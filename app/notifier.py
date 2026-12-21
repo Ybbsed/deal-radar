@@ -34,8 +34,7 @@ def _format_remaining(ends_at: datetime | None) -> str:
 
 class DiscordNotifier:
     """
-    Sendet Deal-, Price-Drop- und Last-Minute-Auktions-Alerts an Discord-Webhooks.
-    Unterstuetzt optionale 1-Zeiler-Einschaetzungen des Gemini KI-Gatekeepers (`ai_note`).
+    Sendet Deal-, Price-Drop-, Auktions- und Gemini-kuratierte SUPER-HOT-Alerts an Discord-Webhooks.
     """
 
     def __init__(self, timeout_sec: float = 10.0, max_retries: int = 3):
@@ -66,6 +65,8 @@ class DiscordNotifier:
         score_info: ScoreResult,
         *,
         ai_note: str | None = None,
+        is_super_hot: bool = False,
+        super_hot_pitch: str | None = None,
     ) -> str | None:
         if listing.deal_score < profile.min_score_for_alert:
             return None
@@ -87,6 +88,17 @@ class DiscordNotifier:
             top_url = self.settings.discord_webhook_top_deals
             if not top_url or top_url not in sent_urls:
                 self._dispatch(top_url, "DISCORD_WEBHOOK_TOP_DEALS", embed)
+                if top_url:
+                    sent_urls.add(top_url)
+
+        if is_super_hot:
+            self._send_super_hot(
+                profile=profile,
+                listing=listing,
+                score_info=score_info,
+                pitch=super_hot_pitch or ai_note,
+                sent_urls=sent_urls,
+            )
 
         return message_id
 
@@ -98,6 +110,8 @@ class DiscordNotifier:
         *,
         is_ending_soon: bool = False,
         ai_note: str | None = None,
+        is_super_hot: bool = False,
+        super_hot_pitch: str | None = None,
     ) -> str | None:
         eff = listing.effective_price if listing.effective_price is not None else listing.price
         prem = listing.buyer_premium_pct or 0.0
@@ -131,15 +145,74 @@ class DiscordNotifier:
         if listing.image_url:
             embed["thumbnail"] = {"url": listing.image_url}
 
+        sent_urls: set[str] = set()
         cat_url, channel_label = self.resolve_profile_webhook(profile)
         msg_id = self._dispatch(cat_url, channel_label, embed)
+        if cat_url:
+            sent_urls.add(cat_url)
 
         if is_ending_soon and listing.deal_score >= self.settings.discord_top_deal_score:
             top_url = self.settings.discord_webhook_top_deals
-            if top_url and top_url != cat_url:
+            if top_url and top_url not in sent_urls:
                 self._dispatch(top_url, "DISCORD_WEBHOOK_TOP_DEALS", embed)
+                sent_urls.add(top_url)
+
+        if is_super_hot:
+            self._send_super_hot(
+                profile=profile,
+                listing=listing,
+                score_info=score_info,
+                pitch=super_hot_pitch or ai_note,
+                sent_urls=sent_urls,
+            )
 
         return msg_id or "auction_alert_sent"
+
+    def _send_super_hot(
+        self,
+        *,
+        profile: SearchProfile,
+        listing: Listing,
+        score_info: ScoreResult,
+        pitch: str | None,
+        sent_urls: set[str],
+    ) -> str | None:
+        hot_url = self.settings.discord_webhook_super_hot
+        if hot_url and hot_url in sent_urls:
+            return None
+
+        if listing.is_auction:
+            eff = listing.effective_price if listing.effective_price is not None else listing.price
+            price_line = f"**≈ {eff:.2f} €** (Gebot: {listing.price:.2f} € · Restzeit: {_format_remaining(listing.ends_at)})"
+            title_prefix = "🚨 GEMINI SUPER-HOT AUKTION"
+        else:
+            price_line = f"**{listing.price:.2f} {listing.currency}**"
+            title_prefix = "🚨 GEMINI SUPER-HOT DEAL"
+
+        fields = [
+            {"name": "Preis", "value": price_line, "inline": True},
+            {"name": "Plattform & Ort", "value": f"{listing.platform.title()} · {listing.location or 'AT'}", "inline": True},
+            {"name": "Deal-Score", "value": f"**{listing.deal_score} / 100**", "inline": True},
+            {
+                "name": "💎 Warum Gemini diesen Deal kuratiert hat",
+                "value": (pitch or "Massiv unter Marktwert eingestuft.")[:250],
+                "inline": False,
+            },
+        ]
+
+        embed: dict[str, Any] = {
+            "title": f"{title_prefix}: {listing.title[:165]}",
+            "url": listing.url,
+            "color": 0xDC2626,  # Knalliges Alarm-Rot fuer sofortige Sichtbarkeit
+            "fields": fields,
+            "footer": {"text": f"GEMINI CURATED SUPER-HOT | {profile.name} ({profile.category})"},
+        }
+        if listing.description_short:
+            embed["description"] = listing.description_short[:260]
+        if listing.image_url:
+            embed["thumbnail"] = {"url": listing.image_url}
+
+        return self._dispatch(hot_url, "DISCORD_WEBHOOK_SUPER_HOT", embed)
 
     def notify_price_drop(
         self,

@@ -1,31 +1,240 @@
 <!DOCTYPE html>
-<html lang="de" class="dark">
+<html lang="de" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Deal-Radar</title>
+  <title>{% block title %}Deal-Radar{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/htmx.org@2.0.3"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://unpkg.com/htmx.org@2.0.11"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
+  <script>
+    (function() {
+      var saved = localStorage.getItem('dr-theme');
+      if (saved === 'light' || saved === 'dark') {
+        document.documentElement.setAttribute('data-theme', saved);
+      }
+    })();
+  </script>
+  <style>
+    :root, [data-theme="dark"] {
+      --bg-canvas: #09090B;
+      --bg-surface: #111113;
+      --bg-elevated: #17171A;
+      --bg-subtle: #1D1D21;
+      --border: #232328;
+      --border-strong: #32323A;
+      --text-primary: #F4F4F5;
+      --text-secondary: #A1A1AA;
+      --text-muted: #71717A;
+      --btn-primary-bg: #F4F4F5;
+      --btn-primary-text: #09090B;
+      --btn-primary-hover: #E4E4E7;
+      --accent: #F97316;
+      --ok: #22C55E;
+      --warn: #EAB308;
+      --danger: #EF4444;
+      --img-bg: #161619;
+    }
+
+    [data-theme="light"] {
+      --bg-canvas: #F7F7F5;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #F2F2EF;
+      --bg-subtle: #ECECE8;
+      --border: #E4E4E0;
+      --border-strong: #D0D0CA;
+      --text-primary: #111113;
+      --text-secondary: #52525B;
+      --text-muted: #71717A;
+      --btn-primary-bg: #111113;
+      --btn-primary-text: #FFFFFF;
+      --btn-primary-hover: #27272A;
+      --accent: #EA580C;
+      --ok: #15803D;
+      --warn: #B45309;
+      --danger: #DC2626;
+      --img-bg: #EFEFEC;
+    }
+
+    body {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .surface { background-color: var(--bg-surface); border: 1px solid var(--border); }
+    .surface-elevated { background-color: var(--bg-elevated); border: 1px solid var(--border); }
+    .hairline { border-color: var(--border); }
+    .text-main { color: var(--text-primary); }
+    .text-sec { color: var(--text-secondary); }
+    .text-mut { color: var(--text-muted); }
+
+    .btn-primary {
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      transition: background-color 120ms ease, opacity 120ms ease;
+    }
+    .btn-primary:hover { background-color: var(--btn-primary-hover); }
+
+    .btn-ghost {
+      background-color: transparent;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      transition: all 120ms ease;
+    }
+    .btn-ghost:hover {
+      background-color: var(--bg-elevated);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .field {
+      background-color: var(--bg-canvas);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      transition: border-color 120ms ease;
+    }
+    .field:focus {
+      outline: none;
+      border-color: var(--border-strong);
+    }
+    .field::placeholder { color: var(--text-muted); }
+
+    .card-hover {
+      transition: border-color 140ms ease, transform 140ms ease;
+    }
+    .card-hover:hover { border-color: var(--border-strong); }
+
+    .num { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+
+    /* Subtle scrollbar for horizontal category strip */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* HTMX subtle loading feedback */
+    .htmx-request { opacity: 0.6; pointer-events: none; }
+  </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
-  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-      <a href="/" class="flex items-center gap-2 font-bold text-lg tracking-tight text-emerald-400 shrink-0">
-        <span>Deal-Radar</span>
-      </a>
-      <nav class="flex items-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-medium overflow-x-auto">
-        <a href="/" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'deals' else 'text-slate-300 hover:bg-slate-800' }}">Live-Deals</a>
-        <a href="/auctions" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-violet-500/25 text-violet-200 border border-violet-500/30' if active_nav == 'auctions' else 'text-slate-300 hover:bg-slate-800' }}">Auktionen &amp; Liquidierungen</a>
-        <a href="/market" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'market' else 'text-slate-300 hover:bg-slate-800' }}">Markt &amp; Verkauft</a>
-        <a href="/history" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'history' else 'text-slate-300 hover:bg-slate-800' }}">Preis-Historie</a>
-        <a href="/watchlists" class="px-3 py-2 rounded-lg transition whitespace-nowrap {{ 'bg-emerald-500/20 text-emerald-300' if active_nav == 'watchlists' else 'text-slate-300 hover:bg-slate-800' }}">Watchlists &amp; System</a>
-      </nav>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Slim architectural header -->
+  <header class="sticky top-0 z-30 border-b hairline backdrop-blur-md" style="background-color: color-mix(in srgb, var(--bg-canvas) 86%, transparent);">
+    <div class="max-w-[1380px] mx-auto px-4 sm:px-6 h-[52px] flex items-center justify-between gap-4">
+
+      <div class="flex items-center gap-6 min-w-0">
+        <!-- Minimal geometric wordmark -->
+        <a href="/" class="flex items-center gap-2 shrink-0 group">
+          <span class="w-5 h-5 rounded-[4px] flex items-center justify-center border hairline" style="background-color: var(--bg-elevated);">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+              <circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.2" opacity="0.45"/>
+              <circle cx="6" cy="6" r="1.75" fill="var(--accent)"/>
+            </svg>
+          </span>
+          <span class="text-[13px] font-semibold tracking-tight text-main">Deal-Radar</span>
+        </a>
+
+        <!-- Underline navigation (zero glowing pills) -->
+        <nav class="flex items-center gap-1 overflow-x-auto no-scrollbar h-[52px]">
+          <a href="/"
+             class="relative h-full px-2.5 inline-flex items-center text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-main' if active_nav == 'deals' else 'text-sec hover:text-main' }}">
+            Deals
+            {% if active_nav == 'deals' %}<span class="absolute bottom-0 left-2.5 right-2.5 h-[2px]" style="background-color: var(--text-primary);"></span>{% endif %}
+          </a>
+          <a href="/auctions"
+             class="relative h-full px-2.5 inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-main' if active_nav == 'auctions' else 'text-sec hover:text-main' }}">
+            Auktionen
+            {% if nav_auction_count is defined and nav_auction_count > 0 %}
+              <span class="num text-[11px] px-1.5 py-0.2 rounded" style="background-color: var(--bg-elevated); color: var(--text-secondary);">{{ nav_auction_count }}</span>
+            {% endif %}
+            {% if active_nav == 'auctions' %}<span class="absolute bottom-0 left-2.5 right-2.5 h-[2px]" style="background-color: var(--text-primary);"></span>{% endif %}
+          </a>
+          <a href="/market"
+             class="relative h-full px-2.5 inline-flex items-center text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-main' if active_nav == 'market' else 'text-sec hover:text-main' }}">
+            Markt
+            {% if active_nav == 'market' %}<span class="absolute bottom-0 left-2.5 right-2.5 h-[2px]" style="background-color: var(--text-primary);"></span>{% endif %}
+          </a>
+          <a href="/history"
+             class="relative h-full px-2.5 inline-flex items-center text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-main' if active_nav == 'history' else 'text-sec hover:text-main' }}">
+            Historie
+            {% if active_nav == 'history' %}<span class="absolute bottom-0 left-2.5 right-2.5 h-[2px]" style="background-color: var(--text-primary);"></span>{% endif %}
+          </a>
+          <a href="/watchlists"
+             class="relative h-full px-2.5 inline-flex items-center text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-main' if active_nav == 'watchlists' else 'text-sec hover:text-main' }}">
+            Watchlists
+            {% if active_nav == 'watchlists' %}<span class="absolute bottom-0 left-2.5 right-2.5 h-[2px]" style="background-color: var(--text-primary);"></span>{% endif %}
+          </a>
+        </nav>
+      </div>
+
+      <!-- Right status indicators + Theme toggle -->
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="hidden md:flex items-center gap-3 text-[11px] text-mut num">
+          <span class="inline-flex items-center gap-1.5" title="Datenbank-Verbindung">
+            <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--ok);"></span>
+            {{ db_mode or 'DB' }}
+          </span>
+          {% if has_ai %}
+            <span class="inline-flex items-center gap-1.5" title="Gemini Gatekeeper aktiv ({{ ai_model }})">
+              <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--accent);"></span>
+              AI
+            </span>
+          {% endif %}
+        </div>
+
+        <button type="button" id="theme-toggle" onclick="toggleTheme()"
+                class="w-7 h-7 rounded-md inline-flex items-center justify-center btn-ghost"
+                title="Hell / Dunkel umschalten" aria-label="Theme umschalten">
+          <svg id="icon-sun" class="hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/>
+          </svg>
+          <svg id="icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+  <main class="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6">
     {% block content %}{% endblock %}
   </main>
+
+  <script>
+    function syncThemeIcons() {
+      var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+      var sun = document.getElementById('icon-sun');
+      var moon = document.getElementById('icon-moon');
+      if (sun && moon) {
+        sun.classList.toggle('hidden', !isDark);
+        moon.classList.toggle('hidden', isDark);
+      }
+    }
+    function toggleTheme() {
+      var current = document.documentElement.getAttribute('data-theme') || 'dark';
+      var next = current === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('dr-theme', next);
+      syncThemeIcons();
+      window.dispatchEvent(new CustomEvent('dr-theme-change', { detail: { theme: next } }));
+    }
+    syncThemeIcons();
+  </script>
 </body>
 </html>

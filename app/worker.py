@@ -304,7 +304,7 @@ def scan_profile(
                     if not is_auc and price_changed and existing.price < old_price and existing.status != "dismissed":
                         notifier.notify_price_drop(profile, existing, old_price, score_info)
 
-        # Alle neuen Listings speichern & Alert-Kandidaten gesammelt durch den KI-Gatekeeper jagen
+        # Alle neuen Listings speichern & Alert-Kandidaten gesammelt durch den KI-Gatekeeper + SUPER-HOT Kurator pruefen
         if newly_created:
             db.flush()
             for listing, _ in newly_created:
@@ -355,13 +355,34 @@ def scan_profile(
                             continue
 
                         ai_note = decision.reason if decision else None
+                        is_hot = bool(decision and decision.keep and decision.super_hot)
+                        hot_pitch = decision.super_hot_pitch if is_hot else None
+                        if is_hot:
+                            logger.info(
+                                "🚨 GEMINI SUPER-HOT | '%s' (%.2f €) | %s",
+                                listing.title[:65],
+                                listing.effective_price if listing.is_auction and listing.effective_price else listing.price,
+                                hot_pitch or ai_note or "Top-Schnapper",
+                            )
+
                         if listing.is_auction:
                             msg_id = notifier.notify_auction_alert(
-                                profile, listing, score_info, is_ending_soon=ending_soon, ai_note=ai_note
+                                profile,
+                                listing,
+                                score_info,
+                                is_ending_soon=ending_soon,
+                                ai_note=ai_note,
+                                is_super_hot=is_hot,
+                                super_hot_pitch=hot_pitch,
                             )
                         else:
                             msg_id = notifier.notify_new_deal(
-                                profile, listing, score_info, ai_note=ai_note
+                                profile,
+                                listing,
+                                score_info,
+                                ai_note=ai_note,
+                                is_super_hot=is_hot,
+                                super_hot_pitch=hot_pitch,
                             )
                         if msg_id:
                             listing.discord_message_id = msg_id
@@ -426,12 +447,15 @@ def scan_profile(
                             dec.reason or "unpassend",
                         )
                         continue
+                    is_hot = bool(dec and dec.keep and dec.super_hot)
                     msg_id = notifier.notify_auction_alert(
                         profile,
                         auc,
                         sc,
                         is_ending_soon=True,
                         ai_note=dec.reason if dec else None,
+                        is_super_hot=is_hot,
+                        super_hot_pitch=dec.super_hot_pitch if is_hot else None,
                     )
                     if msg_id:
                         auc.discord_message_id = msg_id
@@ -541,7 +565,7 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
     query_cache: dict[tuple, ScanResult] = {}
 
     if gatekeeper.is_active:
-        logger.info("KI-Gatekeeper aktiv (Modell: %s).", settings.gemini_model)
+        logger.info("KI-Gatekeeper + Super-Hot Kurator aktiv (Modell: %s).", settings.gemini_model)
     else:
         logger.info("KI-Gatekeeper inaktiv (kein GEMINI_API_KEY gesetzt - normale Filter laufen weiter).")
 

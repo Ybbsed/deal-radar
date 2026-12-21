@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from statistics import mean, median
 
@@ -25,14 +25,14 @@ logger = logging.getLogger(__name__)
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-app = FastAPI(title="Deal-Radar Dashboard", version="0.4.0")
+app = FastAPI(title="Deal-Radar", version="0.5.0")
 
 CATEGORY_LABELS: dict[str, str] = {
     "all": "Alle",
-    "pokemon_tech": "Pokémon: Spiele & Technik",
-    "pokemon": "Pokémon: Spielzeug & Rest",
+    "pokemon_tech": "Pokémon Tech",
+    "pokemon": "Pokémon",
     "gaming": "Gaming",
-    "homeserver": "Home-Server & Mini-PCs",
+    "homeserver": "Home-Server",
     "tech": "PC-Upgrades",
     "books": "Bücher & Manga",
     "bluray": "Blu-ray",
@@ -52,24 +52,24 @@ CATEGORY_TAB_ORDER: tuple[str, ...] = (
 )
 
 AUCTION_PLATFORM_LABELS: dict[str, str] = {
-    "aurena": "Aurena.at",
+    "aurena": "Aurena",
     "karner_dechow": "Karner & Dechow",
     "dorotheum": "Dorotheum",
-    "justiz_auktion": "Justiz-Auktion (0%)",
-    "zoll_auktion": "Zoll-Auktion (0%)",
+    "justiz_auktion": "Justiz (0%)",
+    "zoll_auktion": "Zoll (0%)",
 }
 
 
 def _format_time_left(ends_at: datetime | None) -> dict[str, str | int | None]:
     if ends_at is None:
-        return {"label": "Ende k. A.", "urgency": "none", "minutes": None}
+        return {"label": "Offen", "urgency": "none", "minutes": None}
     now = datetime.now(timezone.utc)
     end_utc = ends_at if ends_at.tzinfo else ends_at.replace(tzinfo=timezone.utc)
     mins = int((end_utc - now).total_seconds() // 60)
     if mins <= 0:
         return {"label": "Beendet", "urgency": "ended", "minutes": mins}
     if mins < 60:
-        return {"label": f"{mins} Min", "urgency": "hot", "minutes": mins}
+        return {"label": f"{mins}m", "urgency": "hot", "minutes": mins}
     hours, rem_m = divmod(mins, 60)
     if hours < 2:
         return {"label": f"{hours}h {rem_m:02d}m", "urgency": "hot", "minutes": mins}
@@ -79,8 +79,30 @@ def _format_time_left(ends_at: datetime | None) -> dict[str, str | int | None]:
     return {"label": f"{days}T {rem_h}h", "urgency": "normal", "minutes": mins}
 
 
+def _format_age(dt: datetime | None) -> str:
+    if dt is None:
+        return ""
+    now = datetime.now(timezone.utc)
+    dt_utc = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    secs = max(0, int((now - dt_utc).total_seconds()))
+    mins = secs // 60
+    if mins < 2:
+        return "gerade eben"
+    if mins < 60:
+        return f"vor {mins}m"
+    hours = mins // 60
+    if hours < 24:
+        return f"vor {hours}h"
+    days = hours // 24
+    if days < 14:
+        return f"vor {days}T"
+    return dt_utc.strftime("%d.%m.")
+
+
 templates.env.globals["format_time_left"] = _format_time_left
+templates.env.globals["format_age"] = _format_age
 templates.env.globals["auction_platform_labels"] = AUCTION_PLATFORM_LABELS
+templates.env.globals["category_labels"] = CATEGORY_LABELS
 
 
 @app.on_event("startup")
@@ -106,7 +128,28 @@ def _parse_int(val: str | None) -> int | None:
         return None
 
 
-def _build_category_tabs(db_categories: set[str]) -> list[dict[str, str]]:
+def _base_nav_context(db: Session) -> dict:
+    settings = get_settings()
+    active_auctions = (
+        db.scalar(
+            select(func.count(Listing.id)).where(
+                Listing.is_auction.is_(True),
+                Listing.status.in_(["active", "saved"]),
+            )
+        )
+        or 0
+    )
+    return {
+        "db_mode": "SQLite" if settings.is_sqlite else "Neon Postgres",
+        "has_ai": settings.has_ai_gatekeeper,
+        "ai_model": settings.gemini_model,
+        "nav_auction_count": int(active_auctions),
+    }
+
+
+def _build_category_tabs(
+    db_categories: set[str], counts_by_cat: dict[str, int]
+) -> list[dict[str, str | int]]:
     ordered: list[str] = ["all"]
     for key in CATEGORY_TAB_ORDER:
         if key != "all" and key in db_categories:
@@ -114,7 +157,15 @@ def _build_category_tabs(db_categories: set[str]) -> list[dict[str, str]]:
     for extra in sorted(db_categories):
         if extra not in ordered and extra != "auctions":
             ordered.append(extra)
-    return [{"key": k, "label": CATEGORY_LABELS.get(k, k.capitalize())} for k in ordered]
+    total_all = sum(counts_by_cat.values())
+    return [
+        {
+            "key": k,
+            "label": CATEGORY_LABELS.get(k, k.capitalize()),
+            "count": total_all if k == "all" else counts_by_cat.get(k, 0),
+        }
+        for k in ordered
+    ]
 
 
 # ------------------------------------------------------------------
@@ -126,9 +177,12 @@ def live_deals_view(
     category: str = Query(default="all"),
     platform: str = Query(default="all"),
     status: str = Query(default="active"),
+    sort_by: str = Query(default="score"),
+    q: str = Query(default=""),
     min_score: str | None = Query(default=None),
     min_price: str | None = Query(default=None),
     max_price: str | None = Query(default=None),
+    view_mode: str = Query(default="grid"),
     db: Session = Depends(get_db),
 ):
     stmt = (
@@ -144,6 +198,15 @@ def live_deals_view(
         stmt = stmt.where(Listing.platform == platform)
     if status and status != "all":
         stmt = stmt.where(Listing.status == status)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Listing.title.ilike(like),
+                Listing.description_short.ilike(like),
+                Listing.location.ilike(like),
+            )
+        )
 
     min_score_i = _parse_int(min_score)
     min_price_f = _parse_float(min_price)
@@ -156,44 +219,59 @@ def live_deals_view(
     if max_price_f is not None:
         stmt = stmt.where(Listing.price <= max_price_f)
 
-    listings = list(
-        db.scalars(stmt.order_by(desc(Listing.deal_score), desc(Listing.first_seen_at)).limit(150))
+    if sort_by == "newest":
+        stmt = stmt.order_by(desc(Listing.first_seen_at), desc(Listing.deal_score))
+    elif sort_by == "price_asc":
+        stmt = stmt.order_by(asc(Listing.price), desc(Listing.deal_score))
+    else:
+        stmt = stmt.order_by(desc(Listing.deal_score), desc(Listing.first_seen_at))
+
+    listings = list(db.scalars(stmt.limit(150)))
+
+    # Kategorie-Zaehler fuer den aktuellen Status
+    count_stmt = (
+        select(SearchProfile.category, func.count(Listing.id))
+        .join(Listing, Listing.profile_id == SearchProfile.id)
+        .where(Listing.is_auction.is_(False))
+        .group_by(SearchProfile.category)
     )
+    if status and status != "all":
+        count_stmt = count_stmt.where(Listing.status == status)
+    counts_by_cat = {cat: int(cnt) for cat, cnt in db.execute(count_stmt).all()}
 
     db_categories = set(
         db.scalars(select(SearchProfile.category).where(SearchProfile.category != "auctions"))
     )
-    category_tabs = _build_category_tabs(db_categories)
+    category_tabs = _build_category_tabs(db_categories, counts_by_cat)
     platforms = sorted(
         p for p in set(db.scalars(select(SearchProfile.platform))) if p not in AUCTION_PLATFORMS
     )
 
-    settings = get_settings()
-    return templates.TemplateResponse(
-        request=request,
-        name="deals.html",
-        context={
-            "active_nav": "deals",
-            "listings": listings,
-            "categories": [t["key"] for t in category_tabs if t["key"] != "all"],
-            "category_tabs": category_tabs,
-            "category_labels": CATEGORY_LABELS,
-            "platforms": platforms,
-            "filters": {
-                "category": category,
-                "platform": platform,
-                "status": status,
-                "min_score": min_score or "",
-                "min_price": min_price or "",
-                "max_price": max_price or "",
-            },
-            "db_mode": "SQLite (Lokal)" if settings.is_sqlite else "PostgreSQL (Cloud)",
+    mode = "list" if view_mode == "list" else "grid"
+    ctx = {
+        **_base_nav_context(db),
+        "active_nav": "deals",
+        "listings": listings,
+        "categories": [t["key"] for t in category_tabs if t["key"] != "all"],
+        "category_tabs": category_tabs,
+        "platforms": platforms,
+        "view_mode": mode,
+        "filters": {
+            "category": category,
+            "platform": platform,
+            "status": status,
+            "sort_by": sort_by,
+            "q": q,
+            "min_score": min_score or "",
+            "min_price": min_price or "",
+            "max_price": max_price or "",
         },
-    )
+    }
+    return templates.TemplateResponse(request=request, name="deals.html", context=ctx)
 
 
 # ------------------------------------------------------------------
-# View 2: Eigener Tab — Auktionen & Liquidierungen (Flipping-Radar)
+# View 2: Auktionen & Liquidierungen
 # ------------------------------------------------------------------
 @app.get("/auctions", response_class=HTMLResponse)
 def auctions_view(
@@ -232,18 +310,18 @@ def auctions_view(
         )
 
     if sort_by == "lowest_effective":
-        stmt = stmt.order_by(asc(func.coalesce(Listing.effective_price, Listing.price)), desc(Listing.first_seen_at))
+        stmt = stmt.order_by(
+            asc(func.coalesce(Listing.effective_price, Listing.price)), desc(Listing.first_seen_at)
+        )
     elif sort_by == "highest_score":
         stmt = stmt.order_by(desc(Listing.deal_score), desc(Listing.first_seen_at))
     elif sort_by == "newest":
         stmt = stmt.order_by(desc(Listing.first_seen_at))
     else:
-        # Default: Endet bald zuerst (NULLs ganz nach hinten)
         stmt = stmt.order_by(Listing.ends_at.is_(None), asc(Listing.ends_at), desc(Listing.deal_score))
 
     listings = list(db.scalars(stmt.limit(150)))
 
-    now = datetime.now(timezone.utc)
     hot_count = 0
     zero_fee_count = 0
     for item in listings:
@@ -255,35 +333,29 @@ def auctions_view(
 
     auction_platforms = sorted(
         set(AUCTION_PLATFORMS)
-        | set(
-            db.scalars(
-                select(SearchProfile.platform).where(SearchProfile.category == "auctions")
-            )
-        )
+        | set(db.scalars(select(SearchProfile.platform).where(SearchProfile.category == "auctions")))
     )
 
     settings = get_settings()
-    return templates.TemplateResponse(
-        request=request,
-        name="auctions.html",
-        context={
-            "active_nav": "auctions",
-            "listings": listings,
-            "auction_platforms": auction_platforms,
-            "total_count": len(listings),
-            "hot_count": hot_count,
-            "zero_fee_count": zero_fee_count,
-            "alert_window_min": settings.auction_alert_minutes_before_end,
-            "filters": {
-                "platform": platform,
-                "status": status,
-                "sort_by": sort_by,
-                "location_q": location_q,
-                "max_effective_price": max_effective_price or "",
-                "only_zero_fee": only_zero_fee or "",
-            },
+    ctx = {
+        **_base_nav_context(db),
+        "active_nav": "auctions",
+        "listings": listings,
+        "auction_platforms": auction_platforms,
+        "total_count": len(listings),
+        "hot_count": hot_count,
+        "zero_fee_count": zero_fee_count,
+        "alert_window_min": settings.auction_alert_minutes_before_end,
+        "filters": {
+            "platform": platform,
+            "status": status,
+            "sort_by": sort_by,
+            "location_q": location_q,
+            "max_effective_price": max_effective_price or "",
+            "only_zero_fee": only_zero_fee or "",
         },
-    )
+    }
+    return templates.TemplateResponse(request=request, name="auctions.html", context=ctx)
 
 
 @app.post("/api/listings/{listing_id}/status", response_class=HTMLResponse)
@@ -307,10 +379,14 @@ def update_listing_status(
     db.commit()
     db.refresh(listing)
 
-    template_name = "partials/auction_card.html" if card_type == "auction" else "partials/deal_card.html"
+    template_map = {
+        "auction": "partials/auction_card.html",
+        "deal_row": "partials/deal_row.html",
+        "deal": "partials/deal_card.html",
+    }
     return templates.TemplateResponse(
         request=request,
-        name=template_name,
+        name=template_map.get(card_type, "partials/deal_card.html"),
         context={"item": listing},
     )
 
@@ -364,23 +440,21 @@ def market_view(
         )
     )
 
-    return templates.TemplateResponse(
-        request=request,
-        name="market.html",
-        context={
-            "active_nav": "market",
-            "selected_category": category,
-            "categories": categories,
-            "sold_listings": sold_listings,
-            "fastest_sold": fastest_sold,
-            "avg_time_to_sell": avg_time_to_sell,
-            "median_active": median_active,
-            "median_sold": median_sold,
-            "sold_count": len(sold_listings),
-            "archives": archives,
-            "ref_prices": ref_prices,
-        },
-    )
+    ctx = {
+        **_base_nav_context(db),
+        "active_nav": "market",
+        "selected_category": category,
+        "categories": categories,
+        "sold_listings": sold_listings,
+        "fastest_sold": fastest_sold,
+        "avg_time_to_sell": avg_time_to_sell,
+        "median_active": median_active,
+        "median_sold": median_sold,
+        "sold_count": len(sold_listings),
+        "archives": archives,
+        "ref_prices": ref_prices,
+    }
+    return templates.TemplateResponse(request=request, name="market.html", context=ctx)
 
 
 @app.get("/api/archive/load", response_class=HTMLResponse)
@@ -467,22 +541,20 @@ def price_history_view(
     cat_medians = [round(median(cat_points[d]), 2) for d in cat_labels]
 
     categories = sorted(set(db.scalars(select(SearchProfile.category))))
-    return templates.TemplateResponse(
-        request=request,
-        name="history.html",
-        context={
-            "active_nav": "history",
-            "categories": categories,
-            "selected_category": category,
-            "listings": listings,
-            "changed_listings": changed_listings,
-            "selected_listing": selected_listing,
-            "chart_labels_json": json.dumps(chart_labels),
-            "chart_prices_json": json.dumps(chart_prices),
-            "cat_labels_json": json.dumps(cat_labels),
-            "cat_medians_json": json.dumps(cat_medians),
-        },
-    )
+    ctx = {
+        **_base_nav_context(db),
+        "active_nav": "history",
+        "categories": categories,
+        "selected_category": category,
+        "listings": listings,
+        "changed_listings": changed_listings,
+        "selected_listing": selected_listing,
+        "chart_labels_json": json.dumps(chart_labels),
+        "chart_prices_json": json.dumps(chart_prices),
+        "cat_labels_json": json.dumps(cat_labels),
+        "cat_medians_json": json.dumps(cat_medians),
+    }
+    return templates.TemplateResponse(request=request, name="history.html", context=ctx)
 
 
 # ------------------------------------------------------------------
@@ -504,19 +576,18 @@ def watchlists_view(
         )
     )
     settings = get_settings()
-    return templates.TemplateResponse(
-        request=request,
-        name="watchlists.html",
-        context={
-            "active_nav": "watchlists",
-            "profiles": profiles,
-            "logs": logs,
-            "msg": msg,
-            "has_gdrive": settings.has_gdrive_credentials,
-            "archive_after_days": settings.archive_after_days,
-            "db_mode": "SQLite (Lokal)" if settings.is_sqlite else "PostgreSQL (Cloud)",
-        },
-    )
+    active_count = sum(1 for p in profiles if p.is_active)
+    ctx = {
+        **_base_nav_context(db),
+        "active_nav": "watchlists",
+        "profiles": profiles,
+        "active_profile_count": active_count,
+        "logs": logs,
+        "msg": msg,
+        "has_gdrive": settings.has_gdrive_credentials,
+        "archive_after_days": settings.archive_after_days,
+    }
+    return templates.TemplateResponse(request=request, name="watchlists.html", context=ctx)
 
 
 @app.post("/watchlists/create")
@@ -598,6 +669,6 @@ def trigger_manual_scan(profile_id: str = Form("")):
     pid = _parse_int(profile_id)
     logs = run_once(force=True, profile_id=pid)
     return RedirectResponse(
-        url=f"/watchlists?msg=Test-Scan+abgeschlossen+({len(logs)}+Profile+gescannt)",
+        url=f"/watchlists?msg=Scan+abgeschlossen+({len(logs)}+Profile+gescannt)",
         status_code=303,
     )

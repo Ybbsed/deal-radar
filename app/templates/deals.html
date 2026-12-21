@@ -1,94 +1,133 @@
 {% extends "base.html" %}
+{% block title %}Deals · Deal-Radar{% endblock %}
 {% block content %}
-<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
-  <div>
-    <h1 class="text-2xl font-bold tracking-tight">Live-Deals Feed</h1>
-    <p class="text-sm text-slate-400">Aktive Angebote sortiert nach Deal-Score · DB: {{ db_mode }}</p>
-  </div>
-  <form method="post" action="/api/scan/run">
-    <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-white transition">
-      ⚡ Sofort-Scan starten
-    </button>
-  </form>
-</div>
 
-<!-- Kategorie-Tabs (inkl. eigenem Tab fuer Pokémon: Spiele & Technik) -->
-<div class="flex flex-wrap gap-2 mb-5">
-  {% for tab in category_tabs %}
-    <a href="/?category={{ tab.key }}&platform={{ filters.platform }}&status={{ filters.status }}&min_score={{ filters.min_score }}&min_price={{ filters.min_price }}&max_price={{ filters.max_price }}"
-       class="px-3.5 py-1.5 rounded-lg text-xs font-medium border transition
-              {{ 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' if filters.category == tab.key else 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' }}">
-      {{ tab.label }}
-    </a>
-  {% endfor %}
-</div>
-
-<form method="get" action="/" class="grid grid-cols-2 sm:grid-cols-6 gap-3 bg-slate-900 border border-slate-800 p-4 rounded-xl mb-6 text-sm">
+<!-- Page header -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
   <div>
-    <label class="block text-xs text-slate-400 mb-1">Kategorie</label>
-    <select name="category" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
-      <option value="all" {{ 'selected' if filters.category == 'all' }}>Alle</option>
-      {% for cat in categories %}
-        <option value="{{ cat }}" {{ 'selected' if filters.category == cat }}>{{ category_labels.get(cat, cat) }}</option>
-      {% endfor %}
-    </select>
+    <h1 class="text-[20px] font-semibold tracking-tight text-main">Live-Deals</h1>
+    <p class="text-[12px] text-mut mt-0.5">
+      <span class="num text-sec">{{ listings|length }}</span> Treffer angezeigt · Willhaben &amp; Vinted
+    </p>
   </div>
 
-  <div>
-    <label class="block text-xs text-slate-400 mb-1">Plattform</label>
-    <select name="platform" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
-      <option value="all" {{ 'selected' if filters.platform == 'all' }}>Alle</option>
-      {% for plat in platforms %}
-        <option value="{{ plat }}" {{ 'selected' if filters.platform == plat }}>{{ plat }}</option>
-      {% endfor %}
-    </select>
-  </div>
-
-  <div>
-    <label class="block text-xs text-slate-400 mb-1">Status</label>
-    <select name="status" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
-      <option value="active" {{ 'selected' if filters.status == 'active' }}>Aktiv</option>
-      <option value="saved" {{ 'selected' if filters.status == 'saved' }}>Favoriten</option>
-      <option value="dismissed" {{ 'selected' if filters.status == 'dismissed' }}>Verworfen</option>
-      <option value="removed_or_sold" {{ 'selected' if filters.status == 'removed_or_sold' }}>Verkauft/Weg</option>
-      <option value="all" {{ 'selected' if filters.status == 'all' }}>Alle</option>
-    </select>
-  </div>
-
-  <div>
-    <label class="block text-xs text-slate-400 mb-1">Min. Score</label>
-    <input type="number" name="min_score" min="0" max="100" value="{{ filters.min_score }}" placeholder="z. B. 70"
-           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5" />
-  </div>
-
-  <div>
-    <label class="block text-xs text-slate-400 mb-1">Preis Min / Max (€)</label>
-    <div class="flex gap-1.5">
-      <input type="number" step="1" name="min_price" value="{{ filters.min_price }}" placeholder="Min"
-             class="w-1/2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
-      <input type="number" step="1" name="max_price" value="{{ filters.max_price }}" placeholder="Max"
-             class="w-1/2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
+  <!-- Grid / List switcher + Scan trigger -->
+  <div class="flex items-center gap-2">
+    <div class="inline-flex rounded-md border hairline p-0.5" style="background-color: var(--bg-surface);">
+      <a href="/?category={{ filters.category }}&platform={{ filters.platform }}&status={{ filters.status }}&sort_by={{ filters.sort_by }}&q={{ filters.q }}&min_score={{ filters.min_score }}&min_price={{ filters.min_price }}&max_price={{ filters.max_price }}&view_mode=grid"
+         class="px-2 py-1 rounded text-[12px] inline-flex items-center gap-1 transition-colors {{ 'text-main' if view_mode == 'grid' else 'text-mut hover:text-main' }}"
+         style="{{ 'background-color: var(--bg-elevated);' if view_mode == 'grid' else '' }}"
+         title="Kartenansicht">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+        <span class="hidden sm:inline">Karten</span>
+      </a>
+      <a href="/?category={{ filters.category }}&platform={{ filters.platform }}&status={{ filters.status }}&sort_by={{ filters.sort_by }}&q={{ filters.q }}&min_score={{ filters.min_score }}&min_price={{ filters.min_price }}&max_price={{ filters.max_price }}&view_mode=list"
+         class="px-2 py-1 rounded text-[12px] inline-flex items-center gap-1 transition-colors {{ 'text-main' if view_mode == 'list' else 'text-mut hover:text-main' }}"
+         style="{{ 'background-color: var(--bg-elevated);' if view_mode == 'list' else '' }}"
+         title="Kompakte Scanner-Liste">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        <span class="hidden sm:inline">Liste</span>
+      </a>
     </div>
-  </div>
 
-  <div class="flex items-end gap-2">
-    <button type="submit" class="w-full px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
-      Filtern
-    </button>
-    <a href="/" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">Reset</a>
+    <form method="post" action="/api/scan/run">
+      <button type="submit" class="btn-primary h-[30px] px-3 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        Scan starten
+      </button>
+    </form>
   </div>
-</form>
+</div>
 
-{% if listings %}
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-    {% for item in listings %}
-      {% include "partials/deal_card.html" %}
+<!-- Horizontal category underline tabs with live counts -->
+<div class="border-b hairline mb-4 -mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar">
+  <div class="flex items-center gap-5 min-w-max">
+    {% for tab in category_tabs %}
+      {% set is_curr = (filters.category == tab.key) %}
+      <a href="/?category={{ tab.key }}&platform={{ filters.platform }}&status={{ filters.status }}&sort_by={{ filters.sort_by }}&q={{ filters.q }}&min_score={{ filters.min_score }}&min_price={{ filters.min_price }}&max_price={{ filters.max_price }}&view_mode={{ view_mode }}"
+         class="relative pb-2.5 text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors {{ 'text-main' if is_curr else 'text-mut hover:text-main' }}">
+        <span>{{ tab.label }}</span>
+        <span class="num text-[11px] {{ 'text-sec' if is_curr else 'text-mut' }}">{{ tab.count }}</span>
+        {% if is_curr %}
+          <span class="absolute bottom-0 left-0 right-0 h-[2px]" style="background-color: var(--text-primary);"></span>
+        {% endif %}
+      </a>
     {% endfor %}
   </div>
+</div>
+
+<!-- Flat hairline filter toolbar -->
+<form method="get" action="/" class="surface rounded-lg p-2.5 mb-5 flex flex-wrap items-center gap-2 text-[12px]">
+  <input type="hidden" name="category" value="{{ filters.category }}" />
+  <input type="hidden" name="view_mode" value="{{ view_mode }}" />
+
+  <!-- Search -->
+  <div class="relative flex-1 min-w-[180px]">
+    <svg class="absolute left-2.5 top-1/2 -translate-y-1/2 text-mut pointer-events-none" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="Titel, Ort oder Keyword suchen..."
+           class="field w-full h-8 rounded-md pl-8 pr-2.5 text-[12px]" />
+  </div>
+
+  <!-- Platform -->
+  <select name="platform" onchange="this.form.submit()" class="field h-8 rounded-md px-2.5 text-[12px]">
+    <option value="all" {{ 'selected' if filters.platform == 'all' }}>Alle Plattformen</option>
+    {% for plat in platforms %}
+      <option value="{{ plat }}" {{ 'selected' if filters.platform == plat }}>{{ plat|capitalize }}</option>
+    {% endfor %}
+  </select>
+
+  <!-- Status -->
+  <select name="status" onchange="this.form.submit()" class="field h-8 rounded-md px-2.5 text-[12px]">
+    <option value="active" {{ 'selected' if filters.status == 'active' }}>Aktiv</option>
+    <option value="saved" {{ 'selected' if filters.status == 'saved' }}>Gemerkt</option>
+    <option value="dismissed" {{ 'selected' if filters.status == 'dismissed' }}>Ausgeblendet</option>
+    <option value="removed_or_sold" {{ 'selected' if filters.status == 'removed_or_sold' }}>Verkauft</option>
+    <option value="all" {{ 'selected' if filters.status == 'all' }}>Alle Status</option>
+  </select>
+
+  <!-- Sort -->
+  <select name="sort_by" onchange="this.form.submit()" class="field h-8 rounded-md px-2.5 text-[12px]">
+    <option value="score" {{ 'selected' if filters.sort_by == 'score' }}>Sort: Score</option>
+    <option value="newest" {{ 'selected' if filters.sort_by == 'newest' }}>Sort: Neueste</option>
+    <option value="price_asc" {{ 'selected' if filters.sort_by == 'price_asc' }}>Sort: Günstigste</option>
+  </select>
+
+  <!-- Numeric quick filters -->
+  <input type="number" name="min_score" value="{{ filters.min_score }}" placeholder="Score ≥"
+         class="field num h-8 w-20 rounded-md px-2 text-[12px]" />
+  <input type="number" name="min_price" value="{{ filters.min_price }}" placeholder="Min €"
+         class="field num h-8 w-20 rounded-md px-2 text-[12px]" />
+  <input type="number" name="max_price" value="{{ filters.max_price }}" placeholder="Max €"
+         class="field num h-8 w-20 rounded-md px-2 text-[12px]" />
+
+  <button type="submit" class="btn-primary h-8 px-3 rounded-md font-medium">Anwenden</button>
+  {% if filters.q or filters.min_score or filters.min_price or filters.max_price or filters.platform != 'all' or filters.status != 'active' %}
+    <a href="/?category={{ filters.category }}&view_mode={{ view_mode }}" class="btn-ghost h-8 px-2.5 rounded-md inline-flex items-center">Reset</a>
+  {% endif %}
+</form>
+
+<!-- Results -->
+{% if listings %}
+  {% if view_mode == 'list' %}
+    <div class="surface rounded-lg overflow-hidden">
+      {% for item in listings %}
+        {% include "partials/deal_row.html" %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+      {% for item in listings %}
+        {% include "partials/deal_card.html" %}
+      {% endfor %}
+    </div>
+  {% endif %}
 {% else %}
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-10 text-center text-slate-400">
-    <p class="text-base mb-2">Keine Inserate für diese Filter gefunden.</p>
-    <p class="text-xs">Tipp: Führe <code>python -m app.worker --run-once --force</code> aus oder klicke oben auf „Sofort-Scan starten“.</p>
+  <div class="surface rounded-lg py-16 px-6 text-center">
+    <p class="text-[14px] font-medium text-main">Keine Inserate für diesen Filter</p>
+    <p class="text-[12px] text-mut mt-1">Filter zurücksetzen oder einen neuen Scan anstoßen.</p>
   </div>
 {% endif %}
+
 {% endblock %}

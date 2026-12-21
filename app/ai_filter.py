@@ -13,7 +13,13 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest")
+FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+)
 
 CATEGORY_RULES: dict[str, str] = {
     "pokemon_tech": (
@@ -58,11 +64,12 @@ CATEGORY_RULES: dict[str, str] = {
 class AIDecision:
     keep: bool
     reason: str | None = None
+    super_hot: bool = False
+    super_hot_pitch: str | None = None
 
 
 def _extract_json_payload(raw_text: str) -> Any:
     text = (raw_text or "").strip()
-    # Entfernt optionale ```json ... ``` Codefences
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
         text = re.sub(r"\s*```$", "", text)
@@ -71,11 +78,14 @@ def _extract_json_payload(raw_text: str) -> Any:
 
 class AIGatekeeper:
     """
-    Zweistufiger KI-Tuersteher kurz vor dem Discord-Alert:
-    - Prueft pro Suchprofil NUR die neuen Alert-Kandidaten in EINEM gebuendelten Batch-Request.
-    - Sendet den API-Key sauber per HTTP-Header `x-goog-api-key` (nie in der URL).
-    - Fail-Open: Ohne GEMINI_API_KEY, bei Timeout oder 429-Rate-Limit bleiben alle normalen
-      Filter aktiv und der Worker laeuft stoerungsfrei weiter.
+    Zweistufiger KI-Tuersteher & ULTRA-STRENGER SUPER-HOT Kurator kurz vor Discord:
+    - Prueft pro Suchprofil NUR neue Alert-Kandidaten in EINEM gebuendelten Batch-Request.
+    - Entscheidet zweistufig:
+        1) `keep` (true/false): Ist das Inserat sauber, echt und passend?
+        2) `super_hot` (true/false): Ist es ein absoluter Ausnahme-Schnapper (~45-50%+ unter Marktwert,
+           sofortiger Flipping-/Kauf-No-Brainer ohne jeden Haken)? Standard: fast immer FALSE!
+    - Fail-Open fuer normale Deals (`keep=True`), aber IMMER Fail-Closed fuer `super_hot` (`super_hot=False`),
+      damit #super-hot niemals durch einen Ausfall vollgespammt wird.
     """
 
     def __init__(self, timeout_sec: float = 20.0, max_batch_size: int = 15):
@@ -95,17 +105,14 @@ class AIGatekeeper:
         category: str,
         candidates: Sequence[dict[str, Any]],
     ) -> dict[str, AIDecision]:
-        """
-        Bewertet eine Liste von Kandidaten:
-          candidates = [{"id": "ext_1", "title": "...", "price": 25.0, "effective_price": None,
-                         "description": "...", "platform": "willhaben", "score": 82}, ...]
-        Gibt ein Dict {id: AIDecision(keep=..., reason=...)} zurueck.
-        """
         if not candidates:
             return {}
 
-        # Fail-Open Default fuer alle Kandidaten
-        decisions: dict[str, AIDecision] = {str(c["id"]): AIDecision(keep=True, reason=None) for c in candidates}
+        # Fail-Open fuer keep, aber STRIKT Fail-Closed fuer super_hot!
+        decisions: dict[str, AIDecision] = {
+            str(c["id"]): AIDecision(keep=True, reason=None, super_hot=False, super_hot_pitch=None)
+            for c in candidates
+        }
 
         if not self.is_active:
             return decisions
@@ -139,20 +146,34 @@ class AIGatekeeper:
             compact_items.append(item)
 
         return (
-            "Du bist ein strenger Deal-Filter fuer ein oesterreichisches Schnaeppchen-Radar.\n"
+            "Du bist der strenge Deal-Filter UND Chef-Kurator fuer ein oesterreichisches Schnaeppchen- & Flipping-Radar.\n"
             f"Suchprofil: {profile_name} (Kategorie: {category})\n"
-            f"Kategorie-Regeln: {cat_rule}\n"
-            "Globale Ablehnungs-Regeln (IMMER keep=false):\n"
+            f"Kategorie-Regeln: {cat_rule}\n\n"
+            "=== REGELN FUER `keep` ===\n"
+            "Setze `keep: false` bei:\n"
             "- Tausch- oder Suchanzeigen ('Suche...', 'Tausche...')\n"
-            "- Lockpreise / Platzhalter ('ab 1 €', 'pro Stück', 'Preis auf Anfrage', 'Preisliste', 'macht Angebote')\n"
-            "- Leere Verpackungen / nur OVP / Bastler / Defekt / gewerbliche Reparatur-Werbung\n"
-            "- Offensichtlich fachfremder Beifang, der nicht zum Suchprofil passt.\n\n"
-            "Bewerte JEDES Inserat in der JSON-Liste und antworte AUSSCHLIESSLICH mit einem JSON-Array "
-            "im exakten Format:\n"
-            '[{"id": "<id>", "keep": true, "reason": "Kurze deutsche Begruendung (max 10 Woerter)"}]\n'
-            "Bei keep=true schreibe als reason eine knappe, hilfreiche 1-Zeiler-Einschaetzung fuer Discord "
-            "(z. B. 'Echter Switch-Deal, fairer Preis' oder 'Achtung: pruefen ob Originalmodul').\n"
-            "Bei keep=false schreibe kurz den Ablehnungsgrund (z. B. 'Lockpreis pro Stueck' oder 'Downgrade zu RTX 2080 Ti').\n\n"
+            "- Lockpreisen / Platzhaltern ('ab 1 €', 'pro Stück', 'Preis auf Anfrage', 'Preisliste', 'macht Angebote')\n"
+            "- Leeren Verpackungen / nur OVP / Bastler / Defekt / gewerblicher Reparatur-Werbung\n"
+            "- Offensichtlich fachfremdem Beifang oder verbotenen Artikeln laut Kategorie-Regeln.\n\n"
+            "=== ULTRA-STRENGE REGELN FUER `super_hot` (EXTREM SELTEN!) ===\n"
+            "Der Kanal #super-hot ist fuer den Nutzer ein VIP-Sofort-Alarm. 95% bis 99% aller gueltigen Deals muessen `super_hot: false` bekommen!\n"
+            "Ein normal guter oder fairer Deal (z. B. 10-30% unter Marktpreis) ist NIEMALS `super_hot`!\n"
+            "Setze `super_hot: true` NUR dann, wenn ALLE folgenden Bedingungen gleichzeitig zutreffen:\n"
+            "1) `keep` ist zwingend `true` (100% echt, funktionsfaehig, passend, KEIN Lockpreis, KEIN Defekt/Repro-Verdacht).\n"
+            "2) Der Preis (bei Auktionen der `effective_price_eur`) liegt MASSIV unter dem realen oesterreichischen/europaeischen Gebraucht-Marktwert "
+            "(mindestens ~45-50% Ersparnis ODER ein klarer Sofort-Flip mit >40-50 € sicherem Reingewinn bzw. extremer Sammler-Unterpreisung).\n"
+            "   Beispiele fuer echtes `super_hot: true`:\n"
+            "   - Echte RTX 4070 Super funktionierend fuer 250-320 € (Marktwert ~480-550 €)\n"
+            "   - Original Pokemon HeartGold/Smaragd/Platin komplett fuer 15-35 € (Marktwert 100-180 €)\n"
+            "   - Funktionierende Switch OLED / New 3DS XL mit Spielen fuer <= 90 €\n"
+            "   - Grosser Marken-Mini-PC (OptiPlex/ThinkCentre i5 8./10. Gen+) fuer <= 50 €\n"
+            "   - Umfangreiches Manga-/Buecher-/Gaming-Konvolut mit offensichtlich massivem Weiterverkaufswert zum Bruchteilpreis.\n"
+            "3) Es gibt KEINE Zweifel am Lieferumfang (z. B. unklare 'viele Teile', unlesbarer Preis oder fragwuerdiger Text -> IMMER `super_hot: false`).\n"
+            "4) Ein einzelnes billiges 5-10 € Standard-Spiel oder einzelnes Buch ist fast NIE `super_hot`, ausser es ist eine teure Raritaet (>40 € Marktwert).\n\n"
+            "Antworte AUSSCHLIESSLICH mit einem JSON-Array im exakten Format:\n"
+            '[{"id": "<id>", "keep": true, "super_hot": false, "reason": "Kurzer 1-Zeiler (max 12 Woerter)", "super_hot_pitch": null}]\n'
+            "- Bei `super_hot: true` schreibe in `super_hot_pitch` eine knappe, glasklare Begruendung mit geschaetztem Marktwert vs. Angebotspreis (max 22 Woerter).\n"
+            "- Bei `super_hot: false` setze `super_hot_pitch` auf null.\n\n"
             f"Inserate:\n{json.dumps(compact_items, ensure_ascii=False)}"
         )
 
@@ -167,7 +188,7 @@ class AIGatekeeper:
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0.1,
-                "maxOutputTokens": 1024,
+                "maxOutputTokens": 1536,
                 "responseMimeType": "application/json",
             },
         }
@@ -238,25 +259,34 @@ class AIGatekeeper:
             out: dict[str, AIDecision] = {}
             kept_n = 0
             dropped_n = 0
+            hot_n = 0
             for entry in parsed:
                 if not isinstance(entry, dict) or "id" not in entry:
                     continue
                 eid = str(entry["id"])
                 keep = bool(entry.get("keep", True))
+                # Sicherheit: super_hot kann niemals True sein, wenn keep False ist
+                is_hot = bool(keep and entry.get("super_hot", False))
                 reason = str(entry.get("reason") or "").strip()[:140] or None
-                out[eid] = AIDecision(keep=keep, reason=reason)
+                pitch = str(entry.get("super_hot_pitch") or "").strip()[:220] or None
+                if not is_hot:
+                    pitch = None
+                out[eid] = AIDecision(keep=keep, reason=reason, super_hot=is_hot, super_hot_pitch=pitch)
                 if keep:
                     kept_n += 1
+                    if is_hot:
+                        hot_n += 1
                 else:
                     dropped_n += 1
 
             logger.info(
-                "KI-Gatekeeper (%s) | '%s' | geprueft: %d -> behalten: %d, aussortiert: %d",
+                "KI-Gatekeeper (%s) | '%s' | geprueft: %d -> behalten: %d, aussortiert: %d, SUPER-HOT: %d",
                 used_model,
                 profile_name,
                 len(chunk),
                 kept_n,
                 dropped_n,
+                hot_n,
             )
             return out
         except Exception as exc:

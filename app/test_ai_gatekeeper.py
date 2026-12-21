@@ -11,10 +11,9 @@ def main() -> None:
 
     if not gk.is_active:
         print("[HINWEIS] GEMINI_API_KEY ist in .env noch nicht gesetzt.")
-        print("Hole dir kostenlos einen Key auf https://aistudio.google.com/apikey und trage ihn in .env ein.")
         return
 
-    print(f"Teste Gemini KI-Gatekeeper mit Modell: {settings.gemini_model}\n")
+    print(f"Teste Gemini KI-Gatekeeper + SUPER-HOT Kurator ({settings.gemini_model})\n")
 
     test_batches = [
         (
@@ -22,28 +21,28 @@ def main() -> None:
             "tech",
             [
                 {
-                    "id": "tech_good",
+                    "id": "tech_super_hot",
                     "platform": "willhaben",
-                    "title": "ASUS Dual RTX 4070 Super 12GB OVP inkl. Rechnung",
-                    "price": 390.0,
-                    "score": 84,
-                    "description": "Wenig genutzt, funktioniert einwandfrei, Versand moeglich.",
+                    "title": "ASUS Dual RTX 4070 Super 12GB OVP voll funktionsfähig",
+                    "price": 260.0,
+                    "score": 96,
+                    "description": "Upgrade wegen Wechsel auf 5090, komplett mit OVP & Rechnung, Abholung oder PayLivery.",
                 },
                 {
-                    "id": "tech_downgrade",
+                    "id": "tech_normal_ok",
+                    "platform": "willhaben",
+                    "title": "MSI RTX 4070 Super 12GB Gaming X Slim",
+                    "price": 490.0,
+                    "score": 76,
+                    "description": "Gebraucht, funktioniert einwandfrei.",
+                },
+                {
+                    "id": "tech_reject",
                     "platform": "willhaben",
                     "title": "NVIDIA GeForce RTX 3060 12GB Gaming OC",
                     "price": 170.0,
                     "score": 82,
                     "description": "Gebrauchte Grafikkarte, Top Zustand.",
-                },
-                {
-                    "id": "tech_bait",
-                    "platform": "willhaben",
-                    "title": "RTX 4080 Super EKWB Quantum Vector Wasserkühler",
-                    "price": 95.0,
-                    "score": 95,
-                    "description": "Nur der Waterblock ohne Grafikkarte!",
                 },
             ],
         ),
@@ -52,23 +51,23 @@ def main() -> None:
             "pokemon",
             [
                 {
-                    "id": "pkmn_good",
+                    "id": "pkmn_super_hot",
                     "platform": "willhaben",
-                    "title": "Pokemon HeartGold Nintendo DS Deutsch komplett in OVP",
-                    "price": 45.0,
-                    "score": 88,
-                    "description": "Original Modul, getestet, aus gepflegter Sammlung.",
+                    "title": "Pokemon HeartGold Nintendo DS Deutsch komplett in OVP mit Pokewalker",
+                    "price": 25.0,
+                    "score": 97,
+                    "description": "Original aus der Kindheit, getestet, alles dabei.",
                 },
                 {
-                    "id": "pkmn_junk",
+                    "id": "pkmn_normal_ok",
                     "platform": "willhaben",
-                    "title": "Pokemon Pikachu Onesie Kinder Hausanzug warm",
-                    "price": 8.0,
-                    "score": 90,
-                    "description": "Nur 2x getragen, super weich.",
+                    "title": "Pokemon Karmesin Nintendo Switch mit Hülle",
+                    "price": 32.0,
+                    "score": 78,
+                    "description": "Einwandfrei, Versand möglich.",
                 },
                 {
-                    "id": "pkmn_bait",
+                    "id": "pkmn_reject",
                     "platform": "willhaben",
                     "title": "Große Pokemon Spielesammlung - Preis pro Stück ab 5€",
                     "price": 5.0,
@@ -84,8 +83,14 @@ def main() -> None:
         res = gk.evaluate_batch(profile_name=prof_name, category=cat, candidates=items)
         for it in items:
             d = res[it["id"]]
-            tag = "KEEP  " if d.keep else "REJECT"
-            print(f"  [{tag}] {it['title'][:52]:<52} -> {d.reason}")
+            if not d.keep:
+                tag = "REJECT   "
+            elif d.super_hot:
+                tag = "SUPER-HOT"
+            else:
+                tag = "KEEP     "
+            extra = f" | PITCH: {d.super_hot_pitch}" if d.super_hot_pitch else ""
+            print(f"  [{tag}] {it['title'][:46]:<46} ({it['price']:>5.0f}€) -> {d.reason}{extra}")
         print()
 
 

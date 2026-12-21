@@ -2,115 +2,111 @@
 {% set eff = item.effective_price if item.effective_price is not none else item.price %}
 {% set prem = item.buyer_premium_pct or 0 %}
 {% set vat = item.vat_pct or 0 %}
-<article id="auction-card-{{ item.id }}" class="bg-slate-900 border {{ 'border-rose-500/50' if t.urgency == 'hot' else 'border-slate-800' }} rounded-xl overflow-hidden flex flex-col justify-between shadow-sm hover:border-slate-700 transition">
+{% set is_zero_fee = (prem == 0 and vat == 0) %}
+<article id="auction-card-{{ item.id }}"
+         class="surface card-hover rounded-lg overflow-hidden flex flex-col justify-between {{ 'opacity-50' if item.status == 'dismissed' else '' }}"
+         style="{{ 'border-color: var(--danger);' if t.urgency == 'hot' else '' }}">
+
   <div>
-    <div class="relative h-40 bg-slate-800 overflow-hidden">
+    <!-- Image header -->
+    <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
+       class="block relative aspect-[16/10] overflow-hidden" style="background-color: var(--img-bg);">
       {% if item.image_url %}
-        <img src="{{ item.image_url }}" alt="{{ item.title }}" class="w-full h-full object-cover" loading="lazy" />
+        <img src="{{ item.image_url }}" alt="{{ item.title }}"
+             class="w-full h-full object-cover transition-transform duration-300 hover:scale-[1.02]" loading="lazy" />
       {% else %}
-        <div class="w-full h-full flex items-center justify-center text-slate-500 text-xs">Kein Vorschaubild</div>
+        <div class="w-full h-full flex items-center justify-center text-[11px] text-mut">Kein Vorschaubild</div>
       {% endif %}
 
-      <span class="absolute top-2 left-2 px-2.5 py-1 rounded-full text-xs font-bold
-        {% if t.urgency == 'hot' %}bg-rose-500 text-white
-        {% elif t.urgency == 'soon' %}bg-amber-400 text-slate-950
-        {% elif t.urgency == 'ended' %}bg-slate-700 text-slate-300
-        {% else %}bg-slate-950/85 text-slate-200{% endif %}">
+      <!-- Countdown badge -->
+      <span class="absolute top-2 left-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium num backdrop-blur-md"
+            style="{% if t.urgency == 'hot' %}background-color: rgba(220,38,38,0.92); color: #FFFFFF;
+                   {% elif t.urgency == 'soon' %}background-color: rgba(217,119,6,0.90); color: #FFFFFF;
+                   {% else %}background-color: rgba(9,9,11,0.78); color: #E4E4E7; border: 1px solid rgba(255,255,255,0.10);{% endif %}">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
         {{ t.label }}
       </span>
 
-      <span class="absolute top-2 right-2 px-2 py-0.5 rounded bg-violet-950/90 border border-violet-500/30 text-[11px] font-medium text-violet-200">
+      <!-- Platform -->
+      <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded text-[10px] font-medium backdrop-blur-md"
+            style="background-color: rgba(9,9,11,0.75); color: #D4D4D8;">
         {{ auction_platform_labels.get(item.platform, item.platform) }}
       </span>
-    </div>
+    </a>
 
-    <div class="p-4 space-y-2.5">
-      <h3 class="font-semibold text-sm leading-snug line-clamp-2 text-slate-100">{{ item.title }}</h3>
+    <!-- Body -->
+    <div class="p-3.5 space-y-3">
+      <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
+         class="block text-[13px] font-medium leading-[1.35] text-main hover:underline line-clamp-2 min-h-[2.7em]">
+        {{ item.title }}
+      </a>
 
-      <!-- Gebot vs. Realer Effektivpreis (Flipping-Kalkulation) -->
-      <div class="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-        <div>
-          <div class="text-[10px] uppercase tracking-wide text-slate-500">Aktuelles Gebot</div>
-          <div class="text-sm font-semibold text-slate-200">{{ "%.2f"|format(item.price) }} €</div>
+      <!-- Swiss-grid Bid vs Effective Price strip -->
+      <div class="grid grid-cols-2 border hairline rounded-md divide-x hairline" style="background-color: var(--bg-canvas);">
+        <div class="px-2.5 py-2">
+          <div class="text-[10px] uppercase tracking-wider text-mut">Gebot</div>
+          <div class="num text-[14px] font-medium text-sec mt-0.5">{{ "%.2f"|format(item.price) }} €</div>
         </div>
-        <div class="border-l border-slate-800 pl-2.5">
-          <div class="text-[10px] uppercase tracking-wide text-slate-400">Effektiv (real)</div>
-          <div class="text-base font-bold {{ 'text-emerald-400' if (prem == 0 and vat == 0) else 'text-amber-300' }}">
+        <div class="px-2.5 py-2">
+          <div class="text-[10px] uppercase tracking-wider text-mut">Effektiv</div>
+          <div class="num text-[15px] font-semibold mt-0.5" style="color: {{ 'var(--ok)' if is_zero_fee else 'var(--text-primary)' }};">
             ≈ {{ "%.2f"|format(eff) }} €
           </div>
         </div>
       </div>
 
-      <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
-        <span>
-          {% if prem == 0 and vat == 0 %}
-            <strong class="text-emerald-400">0 % Aufgeld / USt.</strong>
-          {% else %}
-            +{{ "%.0f"|format(prem) }}% Aufgeld{% if vat > 0 %}, +{{ "%.0f"|format(vat) }}% USt.{% endif %}
+      <!-- Fee + Bid count + Location -->
+      <div class="space-y-1 text-[11px] text-mut">
+        <div class="flex items-center justify-between gap-2">
+          <span style="{{ 'color: var(--ok); font-weight: 500;' if is_zero_fee else '' }}">
+            {% if is_zero_fee %}0 % Aufgeld &amp; USt.{% else %}+{{ "%.0f"|format(prem) }}% Aufgeld{% if vat > 0 %}, +{{ "%.0f"|format(vat) }}% USt.{% endif %}{% endif %}
+          </span>
+          {% if item.bid_count is not none %}
+            <span class="num">{{ item.bid_count }} Gebote</span>
           {% endif %}
-        </span>
-        {% if item.bid_count is not none %}
-          <span>· {{ item.bid_count }} Gebote</span>
-        {% endif %}
-      </div>
-
-      <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
-        <span>Ort: {{ item.location or 'Österreich' }}</span>
-        <span>· {% if item.shipping_available %}Versand möglich{% else %}Selbstabholung{% endif %}</span>
-      </div>
-
-      {% if item.description_short %}
-        <p class="text-xs text-slate-400 line-clamp-2">{{ item.description_short }}</p>
-      {% endif %}
-
-      <div class="pt-1 flex items-center justify-between text-[11px] text-slate-500">
-        <span>Score: <strong class="text-slate-300">{{ item.deal_score }}/100</strong></span>
-        <a href="/history?listing_id={{ item.id }}" class="text-sky-400 hover:underline">Gebotsverlauf</a>
+        </div>
+        <div class="flex items-center gap-1.5 truncate">
+          <span class="truncate">{{ item.location or 'Österreich' }}</span>
+          <span>·</span>
+          <span class="shrink-0">{{ 'Versand' if item.shipping_available else 'Abholung' }}</span>
+        </div>
       </div>
     </div>
   </div>
 
-  <div class="px-4 py-3 border-t border-slate-800 bg-slate-900/60 flex items-center gap-2 text-xs">
-    <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
-       class="flex-1 text-center px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-medium transition">
-      Zum Los ↗
-    </a>
+  <!-- Footer -->
+  <div class="px-3.5 py-2 border-t hairline flex items-center justify-between gap-2">
+    <span class="num text-[11px] text-mut">Score {{ item.deal_score }}</span>
 
-    {% if item.status != 'saved' %}
+    <div class="flex items-center gap-1">
       <button hx-post="/api/listings/{{ item.id }}/status"
-              hx-vals='{"new_status": "saved", "card_type": "auction"}'
+              hx-vals='{"new_status": "{{ "active" if item.status == "saved" else "saved" }}", "card_type": "auction"}'
               hx-target="#auction-card-{{ item.id }}"
               hx-swap="outerHTML"
-              class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-amber-500/20 hover:text-amber-300 text-slate-300 transition">
-        ★ Beobachten
+              title="{{ 'Beobachtung beenden' if item.status == 'saved' else 'Beobachten' }}"
+              class="w-7 h-7 rounded inline-flex items-center justify-center text-mut hover:text-main transition-colors"
+              style="{{ 'background-color: var(--bg-elevated); color: var(--accent);' if item.status == 'saved' else '' }}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="{{ 'currentColor' if item.status == 'saved' else 'none' }}" stroke="currentColor" stroke-width="1.8">
+          <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+        </svg>
       </button>
-    {% else %}
-      <button hx-post="/api/listings/{{ item.id }}/status"
-              hx-vals='{"new_status": "active", "card_type": "auction"}'
-              hx-target="#auction-card-{{ item.id }}"
-              hx-swap="outerHTML"
-              class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 hover:bg-slate-800 transition">
-        ★ Auf Watchlist
-      </button>
-    {% endif %}
 
-    {% if item.status != 'dismissed' %}
       <button hx-post="/api/listings/{{ item.id }}/status"
-              hx-vals='{"new_status": "dismissed", "card_type": "auction"}'
+              hx-vals='{"new_status": "{{ "active" if item.status == "dismissed" else "dismissed" }}", "card_type": "auction"}'
               hx-target="#auction-card-{{ item.id }}"
               hx-swap="outerHTML"
-              class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-slate-400 transition"
-              title="Ausblenden">
-        ✕
+              title="{{ 'Wiederherstellen' if item.status == 'dismissed' else 'Ausblenden' }}"
+              class="w-7 h-7 rounded inline-flex items-center justify-center text-mut hover:text-main transition-colors">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
       </button>
-    {% else %}
-      <button hx-post="/api/listings/{{ item.id }}/status"
-              hx-vals='{"new_status": "active", "card_type": "auction"}'
-              hx-target="#auction-card-{{ item.id }}"
-              hx-swap="outerHTML"
-              class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
-        ↩
-      </button>
-    {% endif %}
+
+      <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
+         class="btn-primary h-7 px-2.5 rounded text-[11px] font-medium inline-flex items-center gap-1">
+        Los
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+      </a>
+    </div>
   </div>
 </article>

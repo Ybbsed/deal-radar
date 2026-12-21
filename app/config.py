@@ -30,6 +30,7 @@ class Settings:
     gemini_api_key: str | None
     gemini_model: str
     ai_gatekeeper_enabled: bool
+    discord_webhook_super_hot: str | None
     discord_webhook_top_deals: str | None
     discord_webhook_price_drops: str | None
     discord_top_deal_score: int
@@ -73,8 +74,9 @@ def get_settings() -> Settings:
         gemini_api_key=(os.getenv("GEMINI_API_KEY") or "").strip() or None,
         gemini_model=(os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip(),
         ai_gatekeeper_enabled=_parse_bool(os.getenv("AI_GATEKEEPER_ENABLED"), default=True),
-        discord_webhook_top_deals=os.getenv("DISCORD_WEBHOOK_TOP_DEALS") or None,
-        discord_webhook_price_drops=os.getenv("DISCORD_WEBHOOK_PRICE_DROPS") or None,
+        discord_webhook_super_hot=(os.getenv("DISCORD_WEBHOOK_SUPER_HOT") or "").strip() or None,
+        discord_webhook_top_deals=(os.getenv("DISCORD_WEBHOOK_TOP_DEALS") or "").strip() or None,
+        discord_webhook_price_drops=(os.getenv("DISCORD_WEBHOOK_PRICE_DROPS") or "").strip() or None,
         discord_top_deal_score=int(os.getenv("DISCORD_TOP_DEAL_SCORE", "80")),
         discord_price_drop_min_pct=float(os.getenv("DISCORD_PRICE_DROP_MIN_PCT", "10")),
         auction_alert_minutes_before_end=int(os.getenv("AUCTION_ALERT_MINUTES_BEFORE_END", "90")),
@@ -96,6 +98,5 @@ def configure_logging() -> None:
         level=getattr(logging, settings.log_level, logging.INFO),
         format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
     )
-    # Verhindert, dass Webhook-URLs oder HTTP-Debug-Infos im Log landen
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)

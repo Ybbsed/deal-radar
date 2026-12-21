@@ -1,127 +1,174 @@
 {% extends "base.html" %}
+{% block title %}Markt & Verkauft · Deal-Radar{% endblock %}
 {% block content %}
-<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
   <div>
-    <h1 class="text-2xl font-bold tracking-tight">Markt &amp; Verkaufte Deals (Sold-Tracker)</h1>
-    <p class="text-sm text-slate-400">Hot Data (letzte 30 Tage) + On-Demand Monats-Archive (Google Drive / lokaler Cache)</p>
+    <h1 class="text-[20px] font-semibold tracking-tight text-main">Markt &amp; Verkaufte Deals</h1>
+    <p class="text-[12px] text-mut mt-0.5">Sold-Tracker, Referenzpreise &amp; On-Demand Google-Drive-Archiv</p>
   </div>
-  <form method="get" action="/market" class="flex items-center gap-2 text-sm">
-    <select name="category" onchange="this.form.submit()" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5">
+
+  <form method="get" action="/market" class="flex items-center gap-2">
+    <select name="category" onchange="this.form.submit()" class="field h-8 rounded-md px-2.5 text-[12px]">
       <option value="all" {{ 'selected' if selected_category == 'all' }}>Alle Kategorien</option>
       {% for cat in categories %}
-        <option value="{{ cat }}" {{ 'selected' if selected_category == cat }}>{{ cat }}</option>
+        <option value="{{ cat }}" {{ 'selected' if selected_category == cat }}>{{ category_labels.get(cat, cat|capitalize) }}</option>
       {% endfor %}
     </select>
   </form>
 </div>
 
-<!-- KPI Karten -->
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-    <div class="text-xs text-slate-400">Ø Online-Dauer (Time-to-Sell)</div>
-    <div class="text-2xl font-bold text-emerald-400 mt-1">
-      {{ "%.1f Min"|format(avg_time_to_sell) if avg_time_to_sell is not none else "k. A." }}
+<!-- Swiss-grid 4-col KPI bar -->
+<div class="surface rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x hairline mb-6">
+  <div class="px-4 py-3.5">
+    <div class="text-[11px] text-mut">Verkauft / Entfernt</div>
+    <div class="num text-[22px] font-semibold text-main mt-0.5">{{ sold_count }}</div>
+  </div>
+  <div class="px-4 py-3.5">
+    <div class="text-[11px] text-mut">Ø Zeit bis Verkauf</div>
+    <div class="num text-[22px] font-semibold text-main mt-0.5">
+      {% if avg_time_to_sell is not none %}{{ "%.0f"|format(avg_time_to_sell) }}m{% else %}—{% endif %}
     </div>
   </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-    <div class="text-xs text-slate-400">Median-Preis (Aktiv)</div>
-    <div class="text-2xl font-bold text-sky-400 mt-1">
-      {{ "%.2f €"|format(median_active) if median_active is not none else "k. A." }}
+  <div class="px-4 py-3.5">
+    <div class="text-[11px] text-mut">Median (Aktiv)</div>
+    <div class="num text-[22px] font-semibold text-main mt-0.5">
+      {% if median_active is not none %}{{ "%.0f"|format(median_active) }} €{% else %}—{% endif %}
     </div>
   </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-    <div class="text-xs text-slate-400">Median-Preis (Verkauft)</div>
-    <div class="text-2xl font-bold text-amber-400 mt-1">
-      {{ "%.2f €"|format(median_sold) if median_sold is not none else "k. A." }}
+  <div class="px-4 py-3.5">
+    <div class="text-[11px] text-mut">Median (Verkauft)</div>
+    <div class="num text-[22px] font-semibold mt-0.5" style="color: var(--ok);">
+      {% if median_sold is not none %}{{ "%.0f"|format(median_sold) }} €{% else %}—{% endif %}
     </div>
-  </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-    <div class="text-xs text-slate-400">Verkaufte Deals (Live-DB)</div>
-    <div class="text-2xl font-bold text-slate-100 mt-1">{{ sold_count }}</div>
   </div>
 </div>
 
-<!-- On-Demand Archiv-Loader -->
-<section class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-6">
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-    <div>
-      <h2 class="text-base font-semibold">🗄️ Archiv-Monate laden (Cold Storage)</h2>
-      <p class="text-xs text-slate-400">Lädt die gewünschte <code>archive_YYYY-MM.csv.gz</code> einmalig per <code>gdrive_file_id</code> in <code>./archive_cache/</code> (keine Live-Queries gegen Google Drive).</p>
+<!-- Two-column layout: Fastest Sold + Reference Prices -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">
+  <section class="surface rounded-lg overflow-hidden">
+    <div class="px-4 py-3 border-b hairline flex items-center justify-between">
+      <h2 class="text-[13px] font-semibold text-main">Schnellste Verkäufe</h2>
+      <span class="text-[11px] text-mut">Top 10 nach Online-Dauer</span>
     </div>
-    {% if archives %}
-      <form hx-get="/api/archive/load" hx-target="#archive-result" hx-swap="innerHTML" class="flex items-center gap-2 text-sm">
-        <select name="period" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5">
-          {% for a in archives %}
-            <option value="{{ a.period }}">{{ a.period }} ({{ a.row_count }} Deals, {{ (a.size_bytes / 1024)|round(1) }} KB)</option>
-          {% endfor %}
-        </select>
-        <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition">
-          Monat laden
-        </button>
-      </form>
-    {% else %}
-      <span class="text-xs text-slate-500">Noch keine Monats-Archive im Manifest.</span>
-    {% endif %}
-  </div>
-  <div id="archive-result"></div>
-</section>
-
-<!-- Schnellste Verkäufe & Referenzpreise -->
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-  <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5">
-    <h2 class="text-base font-semibold mb-3">⚡ Schnellste Verkäufe (Live-DB)</h2>
     {% if fastest_sold %}
+      <div class="divide-y hairline">
+        {% for item in fastest_sold %}
+          <div class="px-4 py-2.5 flex items-center justify-between gap-3 text-[12px]">
+            <div class="min-w-0">
+              <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" class="font-medium text-main hover:underline truncate block">{{ item.title }}</a>
+              <div class="text-[11px] text-mut mt-0.5">{{ item.platform }} · {{ item.location or 'Österreich' }}</div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="num font-semibold text-main">{{ "%.2f"|format(item.price) }} €</div>
+              <div class="num text-[11px]" style="color: var(--accent);">{{ item.time_online_minutes }}m online</div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="p-8 text-center text-[12px] text-mut">Noch keine verkauften Inserate erfasst.</div>
+    {% endif %}
+  </section>
+
+  <section class="surface rounded-lg overflow-hidden">
+    <div class="px-4 py-3 border-b hairline flex items-center justify-between">
+      <h2 class="text-[13px] font-semibold text-main">Referenzpreise</h2>
+      <span class="text-[11px] text-mut">DB-Median &amp; Geizhals</span>
+    </div>
+    {% if ref_prices %}
       <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
-          <thead class="text-slate-400 border-b border-slate-800">
+        <table class="w-full text-left text-[12px]">
+          <thead class="text-[11px] text-mut border-b hairline">
             <tr>
-              <th class="py-2 pr-3">Inserat</th>
-              <th class="py-2 pr-3">Preis</th>
-              <th class="py-2 pr-3">Online-Dauer</th>
-              <th class="py-2">Score</th>
+              <th class="py-2 px-4 font-medium">Suchprofil</th>
+              <th class="py-2 px-3 font-medium">Quelle</th>
+              <th class="py-2 px-3 font-medium text-right">Referenz</th>
+              <th class="py-2 px-4 font-medium text-right">Basis</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-800">
-            {% for s in fastest_sold %}
+          <tbody class="divide-y hairline">
+            {% for rp in ref_prices %}
               <tr>
-                <td class="py-2.5 pr-3">
-                  <div class="font-medium text-slate-200">{{ s.title }}</div>
-                  <div class="text-[11px] text-slate-500">{{ s.profile.category if s.profile else '' }} · {{ s.location or 'AT' }}</div>
-                </td>
-                <td class="py-2.5 pr-3 font-semibold text-emerald-400">
-                  {{ "%.2f"|format(s.price) }} €
-                  {% if s.previous_price %}
-                    <span class="text-[11px] text-slate-500 line-through">{{ "%.0f"|format(s.previous_price) }} €</span>
-                  {% endif %}
-                </td>
-                <td class="py-2.5 pr-3 font-mono text-amber-300">{{ s.time_online_minutes }} Min</td>
-                <td class="py-2.5 font-bold">{{ s.deal_score }}</td>
+                <td class="py-2 px-4 text-main truncate max-w-[240px]">{{ rp.profile.name if rp.profile else rp.profile_id }}</td>
+                <td class="py-2 px-3 text-mut num text-[11px]">{{ rp.source }}</td>
+                <td class="py-2 px-3 text-right num font-medium text-main">{{ "%.2f"|format(rp.reference_price) }} €</td>
+                <td class="py-2 px-4 text-right num text-mut">n={{ rp.sample_size }}</td>
               </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
     {% else %}
-      <p class="text-sm text-slate-400">Noch keine als verkauft markierten Inserate (benötigt 3 vollständige Scans ohne Treffer).</p>
+      <div class="p-8 text-center text-[12px] text-mut">Noch keine Referenzpreise berechnet.</div>
     {% endif %}
   </section>
-
-  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-    <h2 class="text-base font-semibold mb-3">📊 Gecachte Referenzpreise</h2>
-    <p class="text-xs text-slate-400 mb-3">Bleiben auch nach der 30-Tage-Archivierung erhalten.</p>
-    <div class="space-y-2 text-xs">
-      {% for rp in ref_prices %}
-        <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-          <div>
-            <div class="font-medium text-slate-200">{{ rp.profile.name if rp.profile else rp.profile_id }}</div>
-            <div class="text-[11px] text-slate-400">{{ rp.source }} (n={{ rp.sample_size }})</div>
-          </div>
-          <div class="font-bold text-sky-400">{{ "%.2f €"|format(rp.reference_price) }}</div>
-        </div>
-      {% else %}
-        <p class="text-slate-500">Noch keine Referenzpreise berechnet.</p>
-      {% endfor %}
-    </div>
-  </section>
 </div>
+
+<!-- Recently sold table -->
+<section class="surface rounded-lg overflow-hidden mb-6">
+  <div class="px-4 py-3 border-b hairline flex items-center justify-between">
+    <h2 class="text-[13px] font-semibold text-main">Zuletzt verkauft / entfernt</h2>
+    <span class="num text-[11px] text-mut">{{ sold_listings|length }} Einträge</span>
+  </div>
+  {% if sold_listings %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-[12px]">
+        <thead class="text-[11px] text-mut border-b hairline">
+          <tr>
+            <th class="py-2 px-4 font-medium">Titel</th>
+            <th class="py-2 px-3 font-medium">Plattform</th>
+            <th class="py-2 px-3 font-medium text-right">Preis</th>
+            <th class="py-2 px-3 font-medium text-right">Online</th>
+            <th class="py-2 px-4 font-medium text-right">Entfernt</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y hairline">
+          {% for item in sold_listings[:50] %}
+            <tr class="hover:bg-[var(--bg-elevated)] transition-colors">
+              <td class="py-2 px-4 text-main max-w-[360px] truncate">
+                <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" class="hover:underline">{{ item.title }}</a>
+              </td>
+              <td class="py-2 px-3 text-mut uppercase text-[10px] tracking-wider">{{ item.platform }}</td>
+              <td class="py-2 px-3 text-right num font-medium text-main">{{ "%.2f"|format(item.price) }} €</td>
+              <td class="py-2 px-3 text-right num text-sec">{{ (item.time_online_minutes|string + 'm') if item.time_online_minutes is not none else '—' }}</td>
+              <td class="py-2 px-4 text-right num text-mut">{{ item.removed_at.strftime('%d.%m. %H:%M') if item.removed_at else '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="p-8 text-center text-[12px] text-mut">Noch keine verkauften Inserate in dieser Kategorie.</div>
+  {% endif %}
+</section>
+
+<!-- Cold Data Google Drive Archive -->
+<section class="surface rounded-lg overflow-hidden">
+  <div class="px-4 py-3 border-b hairline flex items-center justify-between">
+    <div>
+      <h2 class="text-[13px] font-semibold text-main">Google Drive Monats-Archiv (Cold Data)</h2>
+      <p class="text-[11px] text-mut mt-0.5">Ältere Daten (&gt; 30 Tage) werden bei Bedarf on-demand aus Google Drive geladen</p>
+    </div>
+  </div>
+  <div class="p-4">
+    {% if archives %}
+      <div class="flex flex-wrap gap-2 mb-4">
+        {% for arc in archives %}
+          <button hx-get="/api/archive/load?period={{ arc.period }}"
+                  hx-target="#archive-result"
+                  hx-swap="innerHTML"
+                  class="btn-ghost h-8 px-3 rounded-md text-[12px] num inline-flex items-center gap-2">
+            <span>{{ arc.period }}</span>
+            <span class="text-[11px] text-mut">{{ arc.row_count }} Zeilen</span>
+          </button>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-[12px] text-mut">Noch keine Monats-Archive in Google Drive abgelegt.</p>
+    {% endif %}
+    <div id="archive-result"></div>
+  </div>
+</section>
+
 {% endblock %}

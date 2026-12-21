@@ -1,208 +1,231 @@
 {% extends "base.html" %}
+{% block title %}Watchlists & System · Deal-Radar{% endblock %}
 {% block content %}
-<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
   <div>
-    <h1 class="text-2xl font-bold tracking-tight">Watchlists &amp; System</h1>
-    <p class="text-sm text-slate-400">
-      DB: {{ db_mode }} · Google Drive Archiv: {{ "Verbunden" if has_gdrive else "Dry-Run / Lokal" }} ({{ archive_after_days }} Tage)
+    <h1 class="text-[20px] font-semibold tracking-tight text-main">Watchlists &amp; System</h1>
+    <p class="text-[12px] text-mut mt-0.5">
+      <span class="num text-sec">{{ active_profile_count }}/{{ profiles|length }}</span> Profile aktiv ·
+      DB: {{ db_mode }} ·
+      GDrive Archiv: {{ 'Verbunden' if has_gdrive else 'Lokal/Dry-Run' }} ({{ archive_after_days }}T)
     </p>
   </div>
-  <form method="post" action="/api/scan/run">
-    <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-white transition">
-      Alle aktiven Profile jetzt testen
+
+  <div class="flex items-center gap-2">
+    <button type="button" onclick="document.getElementById('new-profile-panel').classList.toggle('hidden')"
+            class="btn-ghost h-[30px] px-3 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Neues Profil
     </button>
-  </form>
+    <form method="post" action="/api/scan/run">
+      <button type="submit" class="btn-primary h-[30px] px-3 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        Alle testen
+      </button>
+    </form>
+  </div>
 </div>
 
 {% if msg %}
-  <div class="mb-5 px-4 py-3 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm">
+  <div class="mb-5 px-3.5 py-2.5 rounded-lg border text-[12px] flex items-center gap-2"
+       style="border-color: var(--ok); background-color: var(--bg-surface); color: var(--text-primary);">
+    <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--ok);"></span>
     {{ msg }}
   </div>
 {% endif %}
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-  <!-- Neues Suchprofil -->
-  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-    <h2 class="text-base font-semibold mb-4">Neues Suchprofil anlegen</h2>
-    <form method="post" action="/watchlists/create" class="space-y-3 text-sm">
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Name</label>
-        <input name="name" required placeholder="z. B. Aurena IT-Posten NÖ" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5" />
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="block text-xs text-slate-400 mb-1">Kategorie</label>
-          <select name="category" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
-            <option value="gaming">gaming</option>
-            <option value="pokemon_tech">pokemon_tech</option>
-            <option value="pokemon">pokemon</option>
-            <option value="homeserver">homeserver</option>
-            <option value="tech">tech</option>
-            <option value="books">books</option>
-            <option value="bluray">bluray</option>
-            <option value="auctions">auctions (Liquidierungen)</option>
-            <option value="sonstiges">sonstiges</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs text-slate-400 mb-1">Plattform</label>
-          <select name="platform" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
-            <option value="willhaben">willhaben</option>
-            <option value="vinted">vinted</option>
-            <option value="aurena">aurena (AT Liquidierung)</option>
-            <option value="karner_dechow">karner_dechow (AT Konkurs)</option>
-            <option value="dorotheum">dorotheum (AT)</option>
-            <option value="justiz_auktion">justiz_auktion (0% Aufgeld)</option>
-            <option value="zoll_auktion">zoll_auktion (0% Aufgeld)</option>
-            <option value="mock">mock (Testdaten)</option>
-          </select>
-        </div>
-      </div>
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Keywords (kommagetrennt)</label>
-        <input name="keywords" placeholder="optiplex, thinkpad, konvolut" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5" />
-      </div>
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Kategorie- / Auktions-URL (optional)</label>
-        <input name="query_url" placeholder="https://www.willhaben.at/... oder https://www.aurena.at/..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5" />
-      </div>
-      <div>
-        <label class="block text-xs text-slate-400 mb-1">Ausschluss-Keywords (kommagetrennt)</label>
-        <input name="exclude_keywords" value="defekt, suche, tausch, verpackung, leer, bastler" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5" />
-      </div>
-      <div class="grid grid-cols-3 gap-2">
-        <div>
-          <label class="block text-xs text-slate-400 mb-1">Min €</label>
-          <input name="min_price" type="number" step="1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
-        </div>
-        <div>
-          <label class="block text-xs text-slate-400 mb-1">Max €</label>
-          <input name="max_price" type="number" step="1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
-        </div>
-        <div>
-          <label class="block text-xs text-slate-400 mb-1">Zielpreis €</label>
-          <input name="target_price" type="number" step="1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5" />
-        </div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label class="block text-xs text-slate-400 mb-1">Discord Env-Key</label>
-          <input name="discord_webhook_env_key" placeholder="DISCORD_WEBHOOK_AUCTIONS" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5" />
-        </div>
-        <div>
-          <label class="block text-xs text-slate-400 mb-1">Intervall (Min)</label>
-          <input name="scan_interval_min" type="number" min="5" value="20" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5" />
-        </div>
-      </div>
-      <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
-        Speichern
-      </button>
-    </form>
-  </section>
+<!-- Collapsible "Neues Suchprofil" panel -->
+<section id="new-profile-panel" class="hidden surface rounded-lg p-5 mb-6">
+  <div class="flex items-center justify-between mb-4">
+    <h2 class="text-[14px] font-semibold text-main">Neues Suchprofil anlegen</h2>
+    <button type="button" onclick="document.getElementById('new-profile-panel').classList.add('hidden')" class="text-mut hover:text-main text-[12px]">Schließen</button>
+  </div>
 
-  <!-- Bestehende Watchlists -->
-  <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5">
-    <h2 class="text-base font-semibold mb-1">Aktive &amp; pausierte Suchprofile ({{ profiles|length }})</h2>
-    <p class="text-xs text-slate-400 mb-4">
-      Du kannst für jedes Profil optional eine direkte Kategorie- oder Auktions-URL hinterlegen.
-    </p>
-    <div class="space-y-3">
-      {% for p in profiles %}
-        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="space-y-1">
-              <div class="flex items-center gap-2">
-                <span class="px-2 py-0.5 rounded text-[11px] font-semibold {{ 'bg-emerald-500/20 text-emerald-300' if p.is_active else 'bg-slate-800 text-slate-400' }}">
-                  {{ "AKTIV" if p.is_active else "PAUSIERT" }}
-                </span>
-                <span class="font-semibold text-sm text-slate-100">{{ p.name }}</span>
-              </div>
-              <div class="text-xs text-slate-400">
-                Plattform: <strong class="text-slate-200">{{ p.platform }}</strong> ·
-                Kategorie: <strong class="text-slate-200">{{ p.category }}</strong> ·
-                Preis: {{ "%.0f €"|format(p.min_price) if p.min_price else "0 €" }} – {{ "%.0f €"|format(p.max_price) if p.max_price else "∞" }} ·
-                Intervall: {{ p.scan_interval_min }} Min
-              </div>
-              <div class="text-[11px] text-slate-500">
-                Webhook: <code>{{ p.discord_webhook_env_key or ('DISCORD_WEBHOOK_' + p.category|upper) }}</code> ·
-                Letzter Scan: {{ p.last_scanned_at.strftime("%Y-%m-%d %H:%M UTC") if p.last_scanned_at else "Noch nie" }}
-              </div>
+  <form method="post" action="/watchlists/create" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12px]">
+    <div class="sm:col-span-2">
+      <label class="block text-[11px] text-mut mb-1">Name</label>
+      <input name="name" required placeholder="z. B. Aurena IT-Posten NÖ" class="field w-full h-8 rounded-md px-2.5" />
+    </div>
+    <div>
+      <label class="block text-[11px] text-mut mb-1">Kategorie</label>
+      <select name="category" class="field w-full h-8 rounded-md px-2.5">
+        <option value="gaming">gaming</option>
+        <option value="pokemon_tech">pokemon_tech</option>
+        <option value="pokemon">pokemon</option>
+        <option value="homeserver">homeserver</option>
+        <option value="tech">tech</option>
+        <option value="books">books</option>
+        <option value="bluray">bluray</option>
+        <option value="auctions">auctions</option>
+        <option value="sonstiges">sonstiges</option>
+      </select>
+    </div>
+    <div>
+      <label class="block text-[11px] text-mut mb-1">Plattform</label>
+      <select name="platform" class="field w-full h-8 rounded-md px-2.5">
+        <option value="willhaben">willhaben</option>
+        <option value="vinted">vinted</option>
+        <option value="aurena">aurena</option>
+        <option value="karner_dechow">karner_dechow</option>
+        <option value="dorotheum">dorotheum</option>
+        <option value="justiz_auktion">justiz_auktion</option>
+        <option value="zoll_auktion">zoll_auktion</option>
+        <option value="mock">mock</option>
+      </select>
+    </div>
+    <div class="sm:col-span-2">
+      <label class="block text-[11px] text-mut mb-1">Keywords (kommagetrennt)</label>
+      <input name="keywords" placeholder="optiplex, thinkpad, konvolut" class="field w-full h-8 rounded-md px-2.5" />
+    </div>
+    <div class="sm:col-span-2">
+      <label class="block text-[11px] text-mut mb-1">Optionale Kategorie- / Auktions-URL</label>
+      <input name="query_url" placeholder="https://..." class="field w-full h-8 rounded-md px-2.5" />
+    </div>
+    <div class="sm:col-span-2">
+      <label class="block text-[11px] text-mut mb-1">Ausschluss-Keywords</label>
+      <input name="exclude_keywords" value="defekt, suche, tausch, verpackung, leer, bastler" class="field w-full h-8 rounded-md px-2.5" />
+    </div>
+    <div>
+      <label class="block text-[11px] text-mut mb-1">Discord Env-Key</label>
+      <input name="discord_webhook_env_key" placeholder="DISCORD_WEBHOOK_GAMING" class="field num w-full h-8 rounded-md px-2.5" />
+    </div>
+    <div class="grid grid-cols-3 gap-2">
+      <div>
+        <label class="block text-[11px] text-mut mb-1">Min €</label>
+        <input name="min_price" type="number" step="1" class="field num w-full h-8 rounded-md px-2" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-mut mb-1">Max €</label>
+        <input name="max_price" type="number" step="1" class="field num w-full h-8 rounded-md px-2" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-mut mb-1">Min.</label>
+        <input name="scan_interval_min" type="number" min="5" value="15" class="field num w-full h-8 rounded-md px-2" />
+      </div>
+    </div>
+    <div class="sm:col-span-2 lg:col-span-4 flex justify-end pt-1">
+      <button type="submit" class="btn-primary h-8 px-4 rounded-md font-medium">Profil speichern</button>
+    </div>
+  </form>
+</section>
+
+<!-- Watchlists table/list -->
+<section class="surface rounded-lg overflow-hidden mb-6">
+  <div class="px-4 py-3 border-b hairline flex items-center justify-between">
+    <h2 class="text-[13px] font-semibold text-main">Suchprofile ({{ profiles|length }})</h2>
+    <input type="text" id="profile-filter" oninput="filterProfiles(this.value)" placeholder="Profile filtern..."
+           class="field h-7 w-44 rounded-md px-2.5 text-[11px]" />
+  </div>
+
+  <div class="divide-y hairline" id="profile-list">
+    {% for p in profiles %}
+      <div class="profile-item px-4 py-3 space-y-2 hover:bg-[var(--bg-elevated)] transition-colors"
+           data-search="{{ (p.name + ' ' + p.platform + ' ' + p.category)|lower }}">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background-color: {{ 'var(--ok)' if p.is_active else 'var(--text-muted)' }};"
+                    title="{{ 'Aktiv' if p.is_active else 'Pausiert' }}"></span>
+              <span class="text-[13px] font-medium text-main truncate">{{ p.name }}</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider text-sec border hairline">{{ p.platform }}</span>
             </div>
-            <div class="flex items-center gap-2 text-xs shrink-0">
-              <form method="post" action="/api/scan/run">
-                <input type="hidden" name="profile_id" value="{{ p.id }}" />
-                <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30">
-                  Scan
-                </button>
-              </form>
-              <form method="post" action="/watchlists/{{ p.id }}/toggle">
-                <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">
-                  {{ "Pausieren" if p.is_active else "Aktivieren" }}
-                </button>
-              </form>
-              <form method="post" action="/watchlists/{{ p.id }}/delete" onsubmit="return confirm('Suchprofil wirklich löschen?');">
-                <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300">
-                  Löschen
-                </button>
-              </form>
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-mut mt-1 num">
+              <span>{{ p.category }}</span>
+              <span>·</span>
+              <span>{{ "%.0f"|format(p.min_price) if p.min_price else "0" }}–{{ "%.0f"|format(p.max_price) if p.max_price else "∞" }} €</span>
+              <span>·</span>
+              <span>alle {{ p.scan_interval_min }}m</span>
+              <span>·</span>
+              <span>{{ p.discord_webhook_env_key or ('DISCORD_WEBHOOK_' + p.category|upper) }}</span>
+              <span>·</span>
+              <span>Letzter Scan: {{ p.last_scanned_at.strftime("%d.%m. %H:%M") if p.last_scanned_at else "nie" }}</span>
             </div>
           </div>
 
-          <form method="post" action="/watchlists/{{ p.id }}/update_url" class="flex gap-2 items-center pt-1">
-            <input name="query_url" value="{{ p.query_url or '' }}"
-                   placeholder="Optionale direkte Kategorie-/Auktions-URL einfügen"
-                   class="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500" />
-            <button type="submit" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-sky-600/30 hover:text-sky-300 text-slate-300 text-xs shrink-0">
-              URL speichern
-            </button>
-          </form>
+          <div class="flex items-center gap-1.5 text-[11px] shrink-0">
+            <form method="post" action="/api/scan/run">
+              <input type="hidden" name="profile_id" value="{{ p.id }}" />
+              <button type="submit" class="btn-ghost h-7 px-2.5 rounded font-medium">Scan</button>
+            </form>
+            <form method="post" action="/watchlists/{{ p.id }}/toggle">
+              <button type="submit" class="btn-ghost h-7 px-2.5 rounded">
+                {{ 'Pausieren' if p.is_active else 'Aktivieren' }}
+              </button>
+            </form>
+            <form method="post" action="/watchlists/{{ p.id }}/delete" onsubmit="return confirm('Suchprofil wirklich löschen?');">
+              <button type="submit" class="btn-ghost h-7 px-2 rounded text-mut hover:text-main" title="Löschen">✕</button>
+            </form>
+          </div>
         </div>
-      {% else %}
-        <p class="text-sm text-slate-400">Noch keine Suchprofile vorhanden.</p>
-      {% endfor %}
-    </div>
-  </section>
-</div>
+
+        <!-- Optional direct query URL -->
+        <form method="post" action="/watchlists/{{ p.id }}/update_url" class="flex items-center gap-2">
+          <input name="query_url" value="{{ p.query_url or '' }}"
+                 placeholder="Optionale direkte Kategorie- oder Auktions-URL..."
+                 class="field num flex-1 h-7 rounded px-2.5 text-[11px]" />
+          <button type="submit" class="btn-ghost h-7 px-2.5 rounded text-[11px] shrink-0">URL speichern</button>
+        </form>
+      </div>
+    {% else %}
+      <div class="p-8 text-center text-[12px] text-mut">Noch keine Suchprofile vorhanden.</div>
+    {% endfor %}
+  </div>
+</section>
 
 <!-- Scan Logs -->
-<section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-  <h2 class="text-base font-semibold mb-3">Letzte Scan-Logs</h2>
+<section class="surface rounded-lg overflow-hidden">
+  <div class="px-4 py-3 border-b hairline flex items-center justify-between">
+    <h2 class="text-[13px] font-semibold text-main">Letzte Scan-Logs</h2>
+    <span class="num text-[11px] text-mut">Letzte {{ logs|length }} Läufe</span>
+  </div>
   <div class="overflow-x-auto">
-    <table class="w-full text-left text-xs">
-      <thead class="text-slate-400 border-b border-slate-800">
+    <table class="w-full text-left text-[12px]">
+      <thead class="text-[11px] text-mut border-b hairline">
         <tr>
-          <th class="py-2 pr-3">Zeit (UTC)</th>
-          <th class="py-2 pr-3">Profil</th>
-          <th class="py-2 pr-3">Plattform</th>
-          <th class="py-2 pr-3">Status</th>
-          <th class="py-2 pr-3">Gefunden / Neu / Update</th>
-          <th class="py-2 pr-3">Dauer</th>
-          <th class="py-2">Hinweis</th>
+          <th class="py-2 px-4 font-medium">Zeit (UTC)</th>
+          <th class="py-2 px-3 font-medium">Profil</th>
+          <th class="py-2 px-3 font-medium">Plattform</th>
+          <th class="py-2 px-3 font-medium">Status</th>
+          <th class="py-2 px-3 font-medium text-right">Gef. / Neu / Upd.</th>
+          <th class="py-2 px-3 font-medium text-right">Dauer</th>
+          <th class="py-2 px-4 font-medium">Hinweis</th>
         </tr>
       </thead>
-      <tbody class="divide-y divide-slate-800">
+      <tbody class="divide-y hairline">
         {% for log in logs %}
-          <tr>
-            <td class="py-2 pr-3 font-mono text-slate-400">{{ log.created_at.strftime("%Y-%m-%d %H:%M:%S") if log.created_at else "-" }}</td>
-            <td class="py-2 pr-3 text-slate-200">{{ log.profile.name if log.profile else log.profile_id }}</td>
-            <td class="py-2 pr-3 uppercase text-slate-400">{{ log.platform }}</td>
-            <td class="py-2 pr-3">
-              <span class="px-2 py-0.5 rounded font-semibold
-                {% if log.status == 'ok' %}bg-emerald-500/20 text-emerald-300
-                {% elif log.status == 'blocked' %}bg-amber-500/20 text-amber-300
-                {% else %}bg-rose-500/20 text-rose-300{% endif %}">
+          <tr class="hover:bg-[var(--bg-elevated)] transition-colors">
+            <td class="py-2 px-4 num text-[11px] text-mut whitespace-nowrap">{{ log.created_at.strftime("%d.%m. %H:%M:%S") if log.created_at else "—" }}</td>
+            <td class="py-2 px-3 text-main max-w-[260px] truncate">{{ log.profile.name if log.profile else log.profile_id }}</td>
+            <td class="py-2 px-3 uppercase text-[10px] tracking-wider text-sec">{{ log.platform }}</td>
+            <td class="py-2 px-3">
+              <span class="inline-flex items-center gap-1.5 num text-[11px]"
+                    style="color: {% if log.status == 'ok' %}var(--ok){% elif log.status == 'blocked' %}var(--warn){% else %}var(--danger){% endif %};">
+                <span class="w-1.5 h-1.5 rounded-full"
+                      style="background-color: {% if log.status == 'ok' %}var(--ok){% elif log.status == 'blocked' %}var(--warn){% else %}var(--danger){% endif %};"></span>
                 {{ log.status }}
               </span>
             </td>
-            <td class="py-2 pr-3">{{ log.found_count }} / {{ log.new_count }} / {{ log.updated_count }}</td>
-            <td class="py-2 pr-3 font-mono text-slate-400">{{ log.duration_ms }} ms</td>
-            <td class="py-2 text-slate-400">{{ log.error_message or "-" }}</td>
+            <td class="py-2 px-3 text-right num text-sec">{{ log.found_count }} / {{ log.new_count }} / {{ log.updated_count }}</td>
+            <td class="py-2 px-3 text-right num text-mut">{{ log.duration_ms }}ms</td>
+            <td class="py-2 px-4 text-[11px] text-mut max-w-[240px] truncate">{{ log.error_message or "—" }}</td>
           </tr>
         {% else %}
-          <tr><td colspan="7" class="py-4 text-slate-500">Noch keine Scan-Logs vorhanden.</td></tr>
+          <tr><td colspan="7" class="py-8 text-center text-mut">Noch keine Scan-Logs vorhanden.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </section>
+
+<script>
+  function filterProfiles(q) {
+    var needle = (q || '').trim().toLowerCase();
+    document.querySelectorAll('#profile-list .profile-item').forEach(function(el) {
+      var hay = el.getAttribute('data-search') || '';
+      el.style.display = (!needle || hay.indexOf(needle) !== -1) ? '' : 'none';
+    });
+  }
+</script>
+
 {% endblock %}
