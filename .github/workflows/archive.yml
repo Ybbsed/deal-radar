@@ -1,4 +1,4 @@
-name: AT-Deal-Radar Monats-Archivierung (Google Drive)
+﻿name: AT-Deal-Radar Monats-Archivierung (Google Drive)
 
 on:
   schedule:
@@ -37,7 +37,9 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
-          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
           ARCHIVE_AFTER_DAYS: "30"
           LOG_LEVEL: "INFO"
         run: |

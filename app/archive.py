@@ -6,6 +6,7 @@ import gzip
 import io
 import json
 import logging
+import os
 from collections import defaultdict
 from datetime import timedelta, timezone
 from pathlib import Path
@@ -48,24 +49,33 @@ CSV_COLUMNS = [
 ]
 
 
+def _has_gdrive_oauth() -> bool:
+    """Prueft, ob Ordner-ID und alle 3 OAuth2-Variablen gesetzt sind."""
+    return all(
+        os.getenv(k)
+        for k in (
+            "GDRIVE_FOLDER_ID",
+            "GDRIVE_CLIENT_ID",
+            "GDRIVE_CLIENT_SECRET",
+            "GDRIVE_REFRESH_TOKEN",
+        )
+    )
+
+
 def _get_gdrive_service():
-    """Erstellt einen Google Drive API v3 Client aus GDRIVE_SERVICE_ACCOUNT_JSON."""
-    settings = get_settings()
-    if not settings.has_gdrive_credentials:
+    """Erstellt einen Google Drive API v3 Client via OAuth2-Refresh-Token."""
+    if not _has_gdrive_oauth():
         return None
 
-    from google.oauth2 import service_account
+    from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
 
-    raw_cred = settings.gdrive_service_account_json or ""
-    cred_path = Path(raw_cred)
-    if cred_path.is_file():
-        info = json.loads(cred_path.read_text(encoding="utf-8"))
-    else:
-        info = json.loads(raw_cred)
-
-    creds = service_account.Credentials.from_service_account_info(
-        info,
+    creds = Credentials(
+        token=None,
+        refresh_token=os.environ["GDRIVE_REFRESH_TOKEN"],
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=os.environ["GDRIVE_CLIENT_ID"],
+        client_secret=os.environ["GDRIVE_CLIENT_SECRET"],
         scopes=["https://www.googleapis.com/auth/drive.file"],
     )
     return build("drive", "v3", credentials=creds, cache_discovery=False)
@@ -281,9 +291,8 @@ def archive_old_listings(
             size_bytes = write_monthly_archive_gz(local_path, rows)
 
             # Pruefen ob echter Google-Drive-Upload moeglich ist
-            if not dry_run and settings.has_gdrive_credentials:
-                assert settings.gdrive_folder_id is not None
-                gdrive_file_id = _upload_to_gdrive(local_path, filename, settings.gdrive_folder_id)
+            if not dry_run and _has_gdrive_oauth():
+                gdrive_file_id = _upload_to_gdrive(local_path, filename, os.environ["GDRIVE_FOLDER_ID"])
                 uploaded = True
                 mode = "gdrive"
             elif allow_local_archive and not dry_run:
