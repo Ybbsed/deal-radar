@@ -71,7 +71,7 @@ def get_settings() -> Settings:
     return Settings(
         database_url=_normalize_database_url(os.getenv("DATABASE_URL")),
         gemini_api_key=(os.getenv("GEMINI_API_KEY") or "").strip() or None,
-        gemini_model=(os.getenv("GEMINI_MODEL") or "gemini-2.5-flash-lite").strip(),
+        gemini_model=(os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip(),
         ai_gatekeeper_enabled=_parse_bool(os.getenv("AI_GATEKEEPER_ENABLED"), default=True),
         discord_webhook_top_deals=os.getenv("DISCORD_WEBHOOK_TOP_DEALS") or None,
         discord_webhook_price_drops=os.getenv("DISCORD_WEBHOOK_PRICE_DROPS") or None,

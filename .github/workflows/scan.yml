@@ -41,7 +41,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: "gemini-2.5-flash-lite"
+          GEMINI_MODEL: "gemini-3.5-flash-lite"
           AI_GATEKEEPER_ENABLED: "true"
           DISCORD_WEBHOOK_TOP_DEALS: ${{ secrets.DISCORD_WEBHOOK_TOP_DEALS }}
           DISCORD_WEBHOOK_PRICE_DROPS: ${{ secrets.DISCORD_WEBHOOK_PRICE_DROPS }}

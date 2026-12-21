@@ -13,7 +13,7 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-FALLBACK_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash")
+FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-flash-latest")
 
 CATEGORY_RULES: dict[str, str] = {
     "pokemon_tech": (
@@ -219,13 +219,20 @@ class AIGatekeeper:
             return {}
 
         if not resp_json:
+            logger.warning("KI-Gatekeeper: Kein Gemini-Modell erreichbar (%s) - Fail-Open.", ", ".join(models_to_try))
             return {}
 
         try:
             parts = resp_json["candidates"][0]["content"]["parts"]
             raw_text = "".join(str(p.get("text") or "") for p in parts)
             parsed = _extract_json_payload(raw_text)
+            if isinstance(parsed, dict):
+                for v in parsed.values():
+                    if isinstance(v, list):
+                        parsed = v
+                        break
             if not isinstance(parsed, list):
+                logger.warning("Gemini Antwort war kein JSON-Array (%s) - Fail-Open.", type(parsed).__name__)
                 return {}
 
             out: dict[str, AIDecision] = {}
