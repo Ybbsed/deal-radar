@@ -23,15 +23,15 @@ logger = logging.getLogger(__name__)
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-app = FastAPI(title="AT-Deal-Radar Dashboard", version="0.2.0")
+app = FastAPI(title="AT-Deal-Radar Dashboard", version="0.3.0")
 
-# Sprechende Tab-Labels fuer die Schnellauswahl im Live-Deals Feed
 CATEGORY_LABELS: dict[str, str] = {
     "all": "Alle",
     "pokemon_tech": "Pokémon: Spiele & Technik",
     "pokemon": "Pokémon: Spielzeug & Rest",
     "gaming": "Gaming",
-    "tech": "Tech / PC",
+    "homeserver": "Home-Server & Mini-PCs",
+    "tech": "PC-Upgrades",
     "books": "Bücher & Manga",
     "bluray": "Blu-ray",
     "sonstiges": "Sonstiges",
@@ -42,6 +42,7 @@ CATEGORY_TAB_ORDER: tuple[str, ...] = (
     "pokemon_tech",
     "pokemon",
     "gaming",
+    "homeserver",
     "tech",
     "books",
     "bluray",
@@ -83,9 +84,6 @@ def _build_category_tabs(db_categories: set[str]) -> list[dict[str, str]]:
     return [{"key": k, "label": CATEGORY_LABELS.get(k, k.capitalize())} for k in ordered]
 
 
-# ------------------------------------------------------------------
-# View 1: Live-Deals (Feed)
-# ------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 def live_deals_view(
     request: Request,
@@ -180,9 +178,6 @@ def update_listing_status(
     )
 
 
-# ------------------------------------------------------------------
-# View 2: Markt & Verkaufte Deals (Sold-Tracker + Archiv On-Demand)
-# ------------------------------------------------------------------
 @app.get("/market", response_class=HTMLResponse)
 def market_view(
     request: Request,
@@ -289,9 +284,6 @@ def load_archive_partial(
     )
 
 
-# ------------------------------------------------------------------
-# View 3: Preis-Historie
-# ------------------------------------------------------------------
 @app.get("/history", response_class=HTMLResponse)
 def price_history_view(
     request: Request,
@@ -350,9 +342,6 @@ def price_history_view(
     )
 
 
-# ------------------------------------------------------------------
-# View 4: Watchlists & System
-# ------------------------------------------------------------------
 @app.get("/watchlists", response_class=HTMLResponse)
 def watchlists_view(
     request: Request,
@@ -423,6 +412,20 @@ def create_watchlist(
     db.add(profile)
     db.commit()
     return RedirectResponse(url="/watchlists?msg=Suchprofil+angelegt", status_code=303)
+
+
+@app.post("/watchlists/{profile_id}/update_url")
+def update_watchlist_url(
+    profile_id: int,
+    query_url: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    profile = db.get(SearchProfile, profile_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Suchprofil nicht gefunden")
+    profile.query_url = query_url.strip() or None
+    db.commit()
+    return RedirectResponse(url="/watchlists?msg=Kategorie-URL+gespeichert", status_code=303)
 
 
 @app.post("/watchlists/{profile_id}/toggle")

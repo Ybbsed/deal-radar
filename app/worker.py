@@ -88,7 +88,7 @@ def scan_profile(
     db: Session,
     profile: SearchProfile,
     notifier: DiscordNotifier,
-    query_cache: dict[tuple[str, str], ScanResult],
+    query_cache: dict[tuple, ScanResult],
 ) -> ScanLog:
     started = time.perf_counter()
     now = utcnow()
@@ -107,7 +107,10 @@ def scan_profile(
 
     query_key = (
         profile.platform.lower(),
-        (profile.query_url or profile.keywords or f"profile:{profile.id}").strip().lower(),
+        (profile.query_url or "").strip().lower(),
+        (profile.keywords or "").strip().lower(),
+        profile.min_price,
+        profile.max_price,
     )
     if query_key in query_cache and profile.platform.lower() != "mock":
         scan_result = query_cache[query_key]
@@ -152,7 +155,6 @@ def scan_profile(
                 else:
                     enriched = raw
 
-                # Nach Detail-Fetch noch einmal gegen die vollstaendige Beschreibung filtern
                 if enriched is not raw and not passes_profile_filters(profile, enriched):
                     continue
 
@@ -335,7 +337,7 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
     notifier = DiscordNotifier()
     now = utcnow()
     logs: list[ScanLog] = []
-    query_cache: dict[tuple[str, str], ScanResult] = {}
+    query_cache: dict[tuple, ScanResult] = {}
 
     with SessionLocal() as db:
         stmt = select(SearchProfile).where(SearchProfile.is_active.is_(True))

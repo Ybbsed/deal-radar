@@ -47,11 +47,11 @@ AUSTRIAN_STATES = {
 class WillhabenAdapter(BasePlatformAdapter):
     """
     Liest Willhaben-Suchergebnisse aus der eingebetteten __NEXT_DATA__ JSON-Struktur.
-    - Unterstuetzt sowohl einzelne `query_url` als auch kommagetrennte `keywords`
-      (jedes Keyword wird einzeln abgefragt und per `external_id` dedupliziert).
-    - Stufe 1 (Liste): Baseline holt bis zu max_baseline_pages (bei Multi-Keyword 2),
-      Delta-Scan nur die neuesten 1-2 Seiten.
-    - Stufe 2 (Detail): Optionaler Abruf der Detailseite nur fuer neue/geaenderte Inserate.
+    - Unterstuetzt jetzt auch die KOMBINATION aus Willhaben-Kategorie-URL (`query_url`)
+      und kommagetrennten `keywords`:
+      Ist `query_url` gesetzt (z. B. Willhaben-Kategorie "Games & Konsolen" inkl. Privat-Filter),
+      bleiben Pfad & Kategorie-Parameter erhalten und jedes Keyword wird gezielt in genau dieser
+      Kategorie abgefragt.
     """
 
     platform_name = "willhaben"
@@ -73,7 +73,7 @@ class WillhabenAdapter(BasePlatformAdapter):
     @staticmethod
     def split_keywords(raw_keywords: str | None) -> list[str]:
         if not raw_keywords:
-            return [""]
+            return []
         parts = [kw.strip() for kw in raw_keywords.split(",") if kw.strip()]
         unique: list[str] = []
         seen: set[str] = set()
@@ -82,15 +82,36 @@ class WillhabenAdapter(BasePlatformAdapter):
             if low not in seen:
                 seen.add(low)
                 unique.append(kw)
-        return unique or [""]
+        return unique
 
     def _build_page_url(self, profile: "SearchProfile", page: int, keyword: str | None = None) -> str:
-        if profile.query_url:
-            parsed = urlparse(profile.query_url)
-            params = dict(parse_qsl(parsed.query, keep_blank_values=True))
-            params["page"] = str(page)
-            params.setdefault("sort", "1")
-            return urlunparse(parsed._replace(query=urlencode(params)))
+        if profile.query_url and profile.query_url.strip():
+            parsed = urlparse(profile.query_url.strip())
+            # Bestehende Query-Parameter (z. B. Kategorie-/Privat-Filter aus Willhaben) behalten,
+            # aber Mehrfachparameter (wie attribute_tree_level_0) korrekt als Liste erhalten!
+            raw_pairs = parse_qsl(parsed.query, keep_blank_values=True)
+            override_keys = {"page", "sort", "rows"}
+            if keyword is not None:
+                override_keys.add("keyword")
+
+            existing_keys = {k for k, _ in raw_pairs}
+            if profile.min_price is not None and "PRICE_FROM" not in existing_keys:
+                override_keys.add("PRICE_FROM")
+            if profile.max_price is not None and "PRICE_TO" not in existing_keys:
+                override_keys.add("PRICE_TO")
+
+            filtered_pairs = [(k, v) for k, v in raw_pairs if k not in override_keys]
+            if keyword is not None:
+                filtered_pairs.append(("keyword", keyword))
+            filtered_pairs.append(("sort", "1"))
+            filtered_pairs.append(("page", str(page)))
+            filtered_pairs.append(("rows", str(self.rows_per_page)))
+            if profile.min_price is not None and "PRICE_FROM" not in existing_keys:
+                filtered_pairs.append(("PRICE_FROM", str(int(profile.min_price))))
+            if profile.max_price is not None and "PRICE_TO" not in existing_keys:
+                filtered_pairs.append(("PRICE_TO", str(int(profile.max_price))))
+
+            return urlunparse(parsed._replace(query=urlencode(filtered_pairs)))
 
         params: dict[str, str] = {
             "keyword": keyword if keyword is not None else (profile.keywords or ""),
@@ -111,7 +132,10 @@ class WillhabenAdapter(BasePlatformAdapter):
         is_baseline: bool = False,
         scan_tick: int = 0,
     ) -> ScanResult:
-        keywords = [None] if profile.query_url else self.split_keywords(profile.keywords)
+        kw_list = self.split_keywords(profile.keywords)
+        # Wenn keywords vorhanden sind, immer einzeln iterieren (auch innerhalb von query_url!).
+        # Wenn keine keywords da sind, direkt die query_url (oder leere Suche) paginieren.
+        keywords: list[str | None] = kw_list if kw_list else [None]
         is_multi_kw = len(keywords) > 1
 
         if is_multi_kw:
@@ -276,7 +300,6 @@ class WillhabenAdapter(BasePlatformAdapter):
 
         body = (attrs.get("BODY_DYN") or "").strip()[:1000] or None
 
-        # WICHTIG: Bei Willhaben ist STATE das Bundesland (Wien, Tirol, ...), NICHT der Zustand!
         raw_condition = (
             attrs.get("CONDITION")
             or attrs.get("PRODUCT_CONDITION")

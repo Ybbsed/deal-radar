@@ -21,14 +21,12 @@ def _chunked(seq: list, size: int = 500):
 
 def run_data_cleanup() -> None:
     """
-    Schnelle Bulk-Bereinigung der Neon-Datenbank (dauert nur wenige Sekunden):
-      1. Aktualisiert alle Suchprofile (saubere Keywords, Excludes, min_price) und legt
-         falls noetig das neue Profil 'Pokémon Spiele, Konsolen & Technik' an.
-      2. Verschiebt passende bestehende Pokemon-Spiele/Konsolen/Technik-Inserate direkt
-         in das neue Profil, damit der neue Tab sofort gefuellt ist.
-      3. Entfernt per Bulk-DELETE alle unerwuenschten Treffer (Tauschen, Briefmarken,
-         Sondermuenzen, Schmuck, Pokemon-Kleidung, Lockpreise unter min_price).
-      4. Entfernt Bundeslaender aus condition & berechnet Mediane + Scores per Bulk-UPDATE neu.
+    Schnelle Bulk-Bereinigung in Neon:
+      1. Synchronisiert Profile (inkl. neuem aktivem 'Home-Server & Office Mini-PCs' Profil
+         und pausiertem 'PC Hardware Schnapper', damit keine alten Mainboards/Downgrades mehr reinlaufen).
+      2. Entfernt alte Bloated-Hardware-Eintraege im pausierten Tech-Profil (Status=active)
+         sowie alle neuen Ausschluesse (z. B. Pokemon Kinderanzug, Handyreparatur-Werbung).
+      3. Berechnet Mediane & Scores neu.
     """
     init_db()
 
@@ -37,12 +35,12 @@ def run_data_cleanup() -> None:
             p.name: p for p in db.scalars(select(SearchProfile).order_by(SearchProfile.id))
         }
 
-        # 1) Profile synchronisieren (aktualisieren oder fehlende neu anlegen)
         for item in BASE_PROFILES:
             for plat in item["platforms"]:
                 full_name = f"{item['name']} ({plat.capitalize()})"
                 prof = existing_by_name.get(full_name)
                 if prof is None:
+                    is_active = bool(item["is_active_override"]) if "is_active_override" in item else (plat != "vinted")
                     prof = SearchProfile(
                         name=full_name,
                         category=item["category"],
@@ -53,14 +51,14 @@ def run_data_cleanup() -> None:
                         max_price=item["max_price"],
                         reference_source="db_median",
                         scan_interval_min=15,
-                        is_active=(plat != "vinted"),
+                        is_active=is_active,
                         discord_webhook_env_key=item["discord_webhook_env_key"],
                         min_score_for_alert=70,
                     )
                     db.add(prof)
                     db.flush()
                     existing_by_name[full_name] = prof
-                    logger.info("Neues Suchprofil angelegt: %s", full_name)
+                    logger.info("Neues Suchprofil angelegt: %s (aktiv=%s)", full_name, is_active)
                 else:
                     prof.category = item["category"]
                     prof.keywords = item["keywords"]
@@ -68,9 +66,32 @@ def run_data_cleanup() -> None:
                     prof.min_price = item.get("min_price")
                     prof.max_price = item["max_price"]
                     prof.discord_webhook_env_key = item["discord_webhook_env_key"]
+                    if "is_active_override" in item:
+                        prof.is_active = bool(item["is_active_override"])
         db.commit()
 
-        # 2) Bestehende Pokemon-Spiele/Konsolen/Technik in das neue Profil umhaengen
+        # Altes PC-Hardware-Bloat (active Inserate aus dem jetzt pausierten Tech-Profil) sauber leeren,
+        # damit keine alten Asus-Boards / Handyreparaturen mehr den Feed blockieren
+        old_tech = existing_by_name.get("PC Hardware Schnapper (Willhaben)")
+        purged_tech = 0
+        if old_tech and not old_tech.is_active:
+            old_ids = list(
+                db.scalars(
+                    select(Listing.id).where(
+                        Listing.profile_id == old_tech.id,
+                        Listing.status == "active",
+                    )
+                )
+            )
+            for chunk in _chunked(old_ids, 500):
+                db.execute(delete(PriceHistory).where(PriceHistory.listing_id.in_(chunk)))
+                db.execute(delete(Listing).where(Listing.id.in_(chunk)))
+            purged_tech = len(old_ids)
+            if purged_tech:
+                db.commit()
+                logger.info("Alten PC-Hardware-Bloat geleert: %d Inserate entfernt (Profil pausiert bis Build-Specs feststehen).", purged_tech)
+
+        # Pokemon-Tech Reklassifizierung
         pkmn_tech_wh = existing_by_name.get("Pokémon Spiele, Konsolen & Technik (Willhaben)")
         pkmn_gen_wh = existing_by_name.get("Pokémon Spiele & Misspells (Willhaben)")
         moved_to_pkmn_tech = 0
@@ -78,20 +99,19 @@ def run_data_cleanup() -> None:
             gen_listings = list(
                 db.scalars(select(Listing).where(Listing.profile_id == pkmn_gen_wh.id))
             )
-            move_updates = []
-            for item in gen_listings:
-                if is_pokemon_tech_listing(item.title, item.description_short):
-                    move_updates.append({"id": item.id, "profile_id": pkmn_tech_wh.id})
+            move_updates = [
+                {"id": item.id, "profile_id": pkmn_tech_wh.id}
+                for item in gen_listings
+                if is_pokemon_tech_listing(item.title, item.description_short)
+            ]
             for chunk in _chunked(move_updates, 500):
                 db.bulk_update_mappings(Listing, chunk)
             moved_to_pkmn_tech = len(move_updates)
             if moved_to_pkmn_tech:
                 db.commit()
-                logger.info("Pokemon-Reklassifizierung: %d Spiele/Konsolen/Technik-Inserate in den neuen Tab verschoben.", moved_to_pkmn_tech)
 
-        # 3) Pro Profil per Bulk-DELETE filtern und per Bulk-UPDATE neu bewerten
         profiles = list(db.scalars(select(SearchProfile).order_by(SearchProfile.id)))
-        total_deleted = 0
+        total_deleted = purged_tech
         total_updated = 0
 
         for profile in profiles:
@@ -157,7 +177,7 @@ def run_data_cleanup() -> None:
             )
 
         logger.info(
-            "FERTIG | Gesamt entfernt: %d | Neu bewertet/gefixt: %d | In Pokemon-Tech verschoben: %d",
+            "FERTIG | Gesamt entfernt: %d | Aktualisiert: %d | Pokemon-Tech verschoben: %d",
             total_deleted,
             total_updated,
             moved_to_pkmn_tech,

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import re
 
-# Globale Ausschluss-Regeln fuer ALLE Profile (Wortgrenzen-sicher!):
-# - Filtert Tausch-Angebote (inkl. Tippfehler wie "auchtauschev"), OHNE "kein Umtausch" / "Austausch" zu blockieren.
-# - Filtert Briefmarken, Schwarzdrucke & Sammlermuenzen komplett raus.
+# Globale Ausschluss-Regeln fuer ALLE Profile (Wortgrenzen-sicher):
+# 1) Tausch-Angebote (ohne "kein Umtausch" / "Austausch" zu blockieren)
+# 2) Briefmarken, Schwarzdrucke & Sammlermuenzen
+# 3) Gewerbliche Reparatur-/Service-/Ankauf-Werbeanzeigen (z. B. Express Handyreparaturen)
 GLOBAL_EXCLUDE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"(?<!um)(?<!aus)(?<!ein)\b("
@@ -21,10 +22,17 @@ GLOBAL_EXCLUDE_PATTERNS: tuple[re.Pattern[str], ...] = (
         r")\b",
         re.IGNORECASE,
     ),
+    re.compile(
+        r"\b("
+        r"handyreparatur\w*|smartphone\s*reparatur\w*|reparaturservice\w*|"
+        r"reparaturen|reparieren|express\s+reparatur\w*|"
+        r"displaytausch|displaywechsel|akkutausch|akkuwechsel|"
+        r"handywerkstatt|dienstleistung\w*|wir\s+kaufen"
+        r")\b",
+        re.IGNORECASE,
+    ),
 )
 
-# Keywords fuer den eigenen Tab "Pokémon: Spiele / Konsolen / Technik"
-# Wortgrenzen-geschuetzt, damit "Spielzeug" NICHT als "Spiel" fehlklassifiziert wird!
 POKEMON_TECH_PATTERN = re.compile(
     r"\b("
     r"spiel|spiele|videospiel|videospiele|game|games|"
@@ -66,7 +74,6 @@ def matches_profile_excludes(
         return False
     haystack = f"{title} {description_short or ''}".lower()
     for kw in excludes:
-        # Kurze Kuerzel (<= 3 Zeichen oder reine Zahlen wie Kleidergroessen 104..164) nur mit Wortgrenzen matchen
         if (len(kw) <= 3 and kw.isalpha()) or kw.isdigit():
             if re.search(rf"\b{re.escape(kw)}\b", haystack):
                 return True

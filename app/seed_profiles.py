@@ -9,17 +9,18 @@ from app.models import SearchProfile
 
 logger = logging.getLogger(__name__)
 
-# Kleidungs-Ausschlussliste fuer Pokemon (Spielzeug / Pluesch / Figuren bleiben erlaubt!)
+# Erweiterter Kleidungs-Ausschluss fuer Pokemon (Spielzeug / Pluesch / Figuren bleiben erlaubt!)
 POKEMON_CLOTHING_EXCLUDES: list[str] = [
     "kleidung", "bekleidung", "kinderkleidung", "kinderbekleidung",
-    "t-shirt", "tshirt", "shirt", "pullover", "pulli", "hoodie", "sweatshirt",
-    "jacke", "weste", "mantel", "hose", "jeans", "jogginghose", "shorts", "badehose",
+    "anzug", "kinderanzug", "kinder anzug", "onesie", "einteiler", "overall",
+    "t-shirt", "tshirt", "shirt", "pullover", "pulli", "hoodie", "sweatshirt", "sweater",
+    "jacke", "weste", "mantel", "fleece", "hose", "jeans", "jogginghose", "shorts", "badehose",
     "socken", "strümpfe", "pyjama", "schlafanzug", "unterhose", "boxershorts",
     "schuhe", "sneaker", "hausschuhe", "patschen", "stiefel", "crocs", "badeschuhe",
     "mütze", "haube", "kappe", "cap", "schal", "handschuhe",
     "kostüm", "fasching", "kleid", "rock", "strampler", "bademantel",
-    "bettwäsche", "handtuch", "badetuch", "trainingsanzug",
-    "größe", "gr.", "gr ", "104", "110", "116", "122", "128", "134", "140", "146", "152", "158", "164",
+    "bettwäsche", "handtuch", "badetuch", "trainingsanzug", "hausanzug",
+    "größe", "groesse", "gr.", "gr ", "104", "110", "116", "122", "128", "134", "140", "146", "152", "158", "164",
 ]
 
 POKEMON_CARD_EXCLUDES: list[str] = [
@@ -28,7 +29,7 @@ POKEMON_CARD_EXCLUDES: list[str] = [
 ]
 
 BASE_PROFILES = [
-    # --- POKEMON: SPIELE / KONSOLEN / TECHNIK (wird zuerst gescannt -> eigener Tab) ---
+    # --- POKEMON: SPIELE / KONSOLEN / TECHNIK ---
     {
         "name": "Pokémon Spiele, Konsolen & Technik",
         "category": "pokemon_tech",
@@ -43,7 +44,7 @@ BASE_PROFILES = [
         "max_price": 150.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_POKEMON",
     },
-    # --- POKEMON: ALLGEMEIN, MISSPELLS & SPIELZEUG (keine Kleidung, keine Karten) ---
+    # --- POKEMON: ALLGEMEIN, MISSPELLS & SPIELZEUG ---
     {
         "name": "Pokémon Spiele & Misspells",
         "category": "pokemon",
@@ -125,22 +126,39 @@ BASE_PROFILES = [
         "max_price": 45.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
-    # --- PC HARDWARE (keine nackten 'rtx' / 'ddr4' / 'ddr5' mehr -> keine Muenzen/Briefmarken/Ketten!) ---
+    # --- HOME-SERVER & OFFICE MINI-PCS (Proxmox / Docker / NAS) ---
+    {
+        "name": "Home-Server & Office Mini-PCs",
+        "category": "homeserver",
+        "platforms": ["willhaben"],
+        "keywords": (
+            "dell optiplex,optiplex micro,lenovo thinkcentre,thinkcentre tiny,"
+            "hp elitedesk,hp prodesk,elitedesk mini,prodesk mini,"
+            "intel nuc,mini pc n100,fujitsu esprimo,synology nas,homeserver"
+        ),
+        "exclude_keywords": [
+            "defekt", "bastler", "ohne cpu", "netzteil", "kabel", "halterung",
+            "vesa", "standfuß", "monitor", "bildschirm", "tastatur", "maus",
+            "leergehäuse", "ovp", "verpackung", "karton", "iphone", "handy",
+        ],
+        "min_price": 30.0,
+        "max_price": 250.0,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_TECH",
+    },
+    # --- PC HARDWARE UPGRADES (pausiert, bis exakte Build-Specs eingetragen sind -> kein Downgrade-Bloat!) ---
     {
         "name": "PC Hardware Schnapper",
         "category": "tech",
         "platforms": ["willhaben"],
-        "keywords": (
-            "grafikkarte,geforce rtx,rtx 30,rtx 40,rtx 50,radeon rx,"
-            "amd ryzen,gaming pc,ddr4 ram,ddr5 ram,nvme ssd,mainboard"
-        ),
+        "keywords": "geforce rtx 40,geforce rtx 50,radeon rx 7,radeon rx 9,ryzen 7,ryzen 9,nvme 2tb,nvme 4tb",
         "exclude_keywords": [
             "defekt", "bastler", "ovp", "verpackung", "karton", "lüfter", "kabel",
             "halskette", "schmuck", "kette", "ohrringe", "armband",
-            "münze", "münzen", "mikrofon", "podcast",
+            "münze", "münzen", "mikrofon", "podcast", "iphone", "handy",
         ],
-        "min_price": 20.0,
-        "max_price": 400.0,
+        "min_price": 50.0,
+        "max_price": 600.0,
+        "is_active_override": False,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_TECH",
     },
     # --- STEPHEN KING ---
@@ -194,7 +212,10 @@ def seed_production_profiles(activate_vinted: bool = False) -> int:
         count = 0
         for item in BASE_PROFILES:
             for platform in item["platforms"]:
-                is_active = True if platform != "vinted" else activate_vinted
+                if "is_active_override" in item:
+                    is_active = bool(item["is_active_override"])
+                else:
+                    is_active = True if platform != "vinted" else activate_vinted
                 profile = SearchProfile(
                     name=f"{item['name']} ({platform.capitalize()})",
                     category=item["category"],
@@ -213,9 +234,8 @@ def seed_production_profiles(activate_vinted: bool = False) -> int:
                 count += 1
         db.commit()
         logger.info(
-            "ERFOLG: %d Suchprofile sauber in UTF-8 eingetragen (Willhaben=aktiv, Vinted=%s).",
+            "ERFOLG: %d Suchprofile sauber in UTF-8 eingetragen.",
             count,
-            "aktiv" if activate_vinted else "pausiert",
         )
         return count
 
