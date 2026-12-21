@@ -9,22 +9,52 @@ from app.models import SearchProfile
 
 logger = logging.getLogger(__name__)
 
-# Sauber als UTF-8 Datei im Repo: echte JSON-Listen fuer exclude_keywords,
-# sinnvolle min_price-Grenzen gegen 1-2 EUR Lockpreise und weniger Beifang-Keywords.
+# Kleidungs-Ausschlussliste fuer Pokemon (Spielzeug / Pluesch / Figuren bleiben erlaubt!)
+POKEMON_CLOTHING_EXCLUDES: list[str] = [
+    "kleidung", "bekleidung", "kinderkleidung", "kinderbekleidung",
+    "t-shirt", "tshirt", "shirt", "pullover", "pulli", "hoodie", "sweatshirt",
+    "jacke", "weste", "mantel", "hose", "jeans", "jogginghose", "shorts", "badehose",
+    "socken", "strümpfe", "pyjama", "schlafanzug", "unterhose", "boxershorts",
+    "schuhe", "sneaker", "hausschuhe", "patschen", "stiefel", "crocs", "badeschuhe",
+    "mütze", "haube", "kappe", "cap", "schal", "handschuhe",
+    "kostüm", "fasching", "kleid", "rock", "strampler", "bademantel",
+    "bettwäsche", "handtuch", "badetuch", "trainingsanzug",
+    "größe", "gr.", "gr ", "104", "110", "116", "122", "128", "134", "140", "146", "152", "158", "164",
+]
+
+POKEMON_CARD_EXCLUDES: list[str] = [
+    "karte", "karten", "tcg", "booster", "display", "holo",
+    "psa", "grading", "sammelkarten", "etb", "top trainer box",
+]
+
 BASE_PROFILES = [
+    # --- POKEMON: SPIELE / KONSOLEN / TECHNIK (wird zuerst gescannt -> eigener Tab) ---
+    {
+        "name": "Pokémon Spiele, Konsolen & Technik",
+        "category": "pokemon_tech",
+        "platforms": ["willhaben", "vinted"],
+        "keywords": (
+            "pokemon spiel,pokemon switch,pokemon ds,pokemon 3ds,pokemon gameboy,"
+            "pokemon gba,pokemon konsole,pokemon edition,pokemon smaragd,pokemon platin,"
+            "heartgold,soulsilver,pokemon go plus"
+        ),
+        "exclude_keywords": POKEMON_CARD_EXCLUDES + POKEMON_CLOTHING_EXCLUDES,
+        "min_price": 8.0,
+        "max_price": 150.0,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_POKEMON",
+    },
+    # --- POKEMON: ALLGEMEIN, MISSPELLS & SPIELZEUG (keine Kleidung, keine Karten) ---
     {
         "name": "Pokémon Spiele & Misspells",
         "category": "pokemon",
         "platforms": ["willhaben", "vinted"],
-        "keywords": "pokemon,pokemn,pokemo,pockemon,pokémon,pikachu,pokemon smaragd,pokemon platin,heartgold,soulsilver",
-        "exclude_keywords": [
-            "karte", "karten", "tcg", "booster", "display", "holo",
-            "psa", "grading", "plüsch", "figur", "sammelkarten",
-        ],
+        "keywords": "pokemon,pokemn,pokemo,pockemon,pokémon,pikachu",
+        "exclude_keywords": POKEMON_CARD_EXCLUDES + POKEMON_CLOTHING_EXCLUDES,
         "min_price": 5.0,
         "max_price": 120.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_POKEMON",
     },
+    # --- NINTENDO DS / 3DS (< 10 EUR Schnapper) ---
     {
         "name": "Nintendo DS / 3DS Spiele (< 10€)",
         "category": "gaming",
@@ -38,6 +68,7 @@ BASE_PROFILES = [
         "max_price": 10.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
+    # --- KONSOLEN ---
     {
         "name": "Konsolen (PS3/PS2/Xbox/Nintendo ab GC/Switch)",
         "category": "gaming",
@@ -55,6 +86,7 @@ BASE_PROFILES = [
         "max_price": 200.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
+    # --- HANDHELDS ---
     {
         "name": "Handhelds (GameBoy, DS, 3DS, PSP, Vita)",
         "category": "gaming",
@@ -68,6 +100,7 @@ BASE_PROFILES = [
         "max_price": 150.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
+    # --- GAMING KONVOLUTE ---
     {
         "name": "Gaming Sammlungen & Konvolute",
         "category": "gaming",
@@ -81,6 +114,7 @@ BASE_PROFILES = [
         "max_price": 300.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
+    # --- CONTROLLER & ZUBEHOER ---
     {
         "name": "Original Controller & Zubehör",
         "category": "gaming",
@@ -91,16 +125,25 @@ BASE_PROFILES = [
         "max_price": 45.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
+    # --- PC HARDWARE (keine nackten 'rtx' / 'ddr4' / 'ddr5' mehr -> keine Muenzen/Briefmarken/Ketten!) ---
     {
         "name": "PC Hardware Schnapper",
         "category": "tech",
         "platforms": ["willhaben"],
-        "keywords": "grafikkarte,rtx,radeon rx,ryzen,gaming pc,ddr4,ddr5,nvme ssd,mainboard",
-        "exclude_keywords": ["defekt", "bastler", "ovp", "verpackung", "karton", "lüfter", "kabel"],
+        "keywords": (
+            "grafikkarte,geforce rtx,rtx 30,rtx 40,rtx 50,radeon rx,"
+            "amd ryzen,gaming pc,ddr4 ram,ddr5 ram,nvme ssd,mainboard"
+        ),
+        "exclude_keywords": [
+            "defekt", "bastler", "ovp", "verpackung", "karton", "lüfter", "kabel",
+            "halskette", "schmuck", "kette", "ohrringe", "armband",
+            "münze", "münzen", "mikrofon", "podcast",
+        ],
         "min_price": 20.0,
         "max_price": 400.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_TECH",
     },
+    # --- STEPHEN KING ---
     {
         "name": "Stephen King Pakete & Sammlungen",
         "category": "books",
@@ -114,6 +157,7 @@ BASE_PROFILES = [
         "max_price": 80.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
     },
+    # --- MANGA ---
     {
         "name": "Manga Sammlungen & One Piece",
         "category": "books",
@@ -124,6 +168,7 @@ BASE_PROFILES = [
         "max_price": 200.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
     },
+    # --- BLU-RAY ---
     {
         "name": "Blu-ray Sammlungen & Konvolute",
         "category": "bluray",

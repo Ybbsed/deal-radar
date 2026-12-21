@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.archive import load_archive_period
 from app.config import configure_logging, get_settings
 from app.database import get_db, init_db
-from app.models import ArchiveFile, Listing, PriceHistory, ReferencePrice, ScanLog, SearchProfile
+from app.models import ArchiveFile, Listing, ReferencePrice, ScanLog, SearchProfile
 from app.worker import run_once
 
 configure_logging()
@@ -23,7 +23,30 @@ logger = logging.getLogger(__name__)
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-app = FastAPI(title="AT-Deal-Radar Dashboard", version="0.1.0")
+app = FastAPI(title="AT-Deal-Radar Dashboard", version="0.2.0")
+
+# Sprechende Tab-Labels fuer die Schnellauswahl im Live-Deals Feed
+CATEGORY_LABELS: dict[str, str] = {
+    "all": "Alle",
+    "pokemon_tech": "Pokémon: Spiele & Technik",
+    "pokemon": "Pokémon: Spielzeug & Rest",
+    "gaming": "Gaming",
+    "tech": "Tech / PC",
+    "books": "Bücher & Manga",
+    "bluray": "Blu-ray",
+    "sonstiges": "Sonstiges",
+}
+
+CATEGORY_TAB_ORDER: tuple[str, ...] = (
+    "all",
+    "pokemon_tech",
+    "pokemon",
+    "gaming",
+    "tech",
+    "books",
+    "bluray",
+    "sonstiges",
+)
 
 
 @app.on_event("startup")
@@ -47,6 +70,17 @@ def _parse_int(val: str | None) -> int | None:
         return int(str(val).strip())
     except ValueError:
         return None
+
+
+def _build_category_tabs(db_categories: set[str]) -> list[dict[str, str]]:
+    ordered: list[str] = ["all"]
+    for key in CATEGORY_TAB_ORDER:
+        if key != "all" and key in db_categories:
+            ordered.append(key)
+    for extra in sorted(db_categories):
+        if extra not in ordered:
+            ordered.append(extra)
+    return [{"key": k, "label": CATEGORY_LABELS.get(k, k.capitalize())} for k in ordered]
 
 
 # ------------------------------------------------------------------
@@ -87,9 +121,12 @@ def live_deals_view(
     if max_price_f is not None:
         stmt = stmt.where(Listing.price <= max_price_f)
 
-    listings = list(db.scalars(stmt.order_by(desc(Listing.deal_score), desc(Listing.first_seen_at)).limit(150)))
+    listings = list(
+        db.scalars(stmt.order_by(desc(Listing.deal_score), desc(Listing.first_seen_at)).limit(150))
+    )
 
-    categories = sorted(set(db.scalars(select(SearchProfile.category))))
+    db_categories = set(db.scalars(select(SearchProfile.category)))
+    category_tabs = _build_category_tabs(db_categories)
     platforms = sorted(set(db.scalars(select(SearchProfile.platform))))
 
     settings = get_settings()
@@ -99,7 +136,9 @@ def live_deals_view(
         context={
             "active_nav": "deals",
             "listings": listings,
-            "categories": categories,
+            "categories": [t["key"] for t in category_tabs if t["key"] != "all"],
+            "category_tabs": category_tabs,
+            "category_labels": CATEGORY_LABELS,
             "platforms": platforms,
             "filters": {
                 "category": category,
@@ -122,7 +161,7 @@ def update_listing_status(
     db: Session = Depends(get_db),
 ):
     if new_status not in ("active", "saved", "dismissed"):
-        raise HTTPException(status_code=400, detail="Ungueltiger Status")
+        raise HTTPException(status_code=400, detail="Ungültiger Status")
 
     listing = db.scalar(
         select(Listing).options(selectinload(Listing.profile)).where(Listing.id == listing_id)
@@ -225,7 +264,7 @@ def load_archive_partial(
     try:
         manifest, rows, source_label = load_archive_period(db, period)
         if manifest is None:
-            error_msg = f"Kein Archiv-Manifest fuer Zeitraum '{period}' gefunden."
+            error_msg = f"Kein Archiv-Manifest für Zeitraum '{period}' gefunden."
         else:
             prices = [r["price"] for r in rows if r.get("price", 0) > 0]
             tts_vals = [r["time_online_minutes"] for r in rows if r.get("time_online_minutes") is not None]
@@ -269,7 +308,6 @@ def price_history_view(
         stmt = stmt.where(SearchProfile.category == category)
 
     listings = list(db.scalars(stmt.order_by(desc(Listing.last_seen_at)).limit(100)))
-    # Inserate mit echten Preisveraenderungen bevorzugen
     changed_listings = [l for l in listings if len(l.price_history) >= 2 or l.previous_price is not None]
     selected_listing = None
     if listing_id is not None:
@@ -284,7 +322,6 @@ def price_history_view(
             chart_labels.append(ph.recorded_at.strftime("%d.%m %H:%M") if ph.recorded_at else "")
             chart_prices.append(ph.price)
 
-    # Kategorie-Durchschnitt ueber price_history gruppiert nach Datum
     cat_points: dict[str, list[float]] = {}
     for l in listings:
         for ph in l.price_history:
@@ -351,7 +388,7 @@ def watchlists_view(
 def create_watchlist(
     name: str = Form(...),
     category: str = Form("sonstiges"),
-    platform: str = Form("mock"),
+    platform: str = Form("willhaben"),
     keywords: str = Form(""),
     query_url: str = Form(""),
     exclude_keywords: str = Form("defekt, suche, tausch, verpackung, leer, bastler"),
@@ -369,7 +406,7 @@ def create_watchlist(
     profile = SearchProfile(
         name=name.strip(),
         category=category.strip().lower() or "sonstiges",
-        platform=platform.strip().lower() or "mock",
+        platform=platform.strip().lower() or "willhaben",
         keywords=keywords.strip() or None,
         query_url=query_url.strip() or None,
         exclude_keywords=excludes,

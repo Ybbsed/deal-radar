@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.adapters import GeizhalsAdapter, RawListing, ScanResult, get_platform_adapter
 from app.config import configure_logging, get_settings
 from app.database import SessionLocal, init_db
+from app.filters import matches_profile_excludes
 from app.models import Listing, PriceHistory, ReferencePrice, ScanLog, SearchProfile, utcnow
 from app.notifier import DiscordNotifier
 from app.scoring import calculate_deal_score, refresh_db_medians, resolve_reference_price
@@ -41,27 +42,13 @@ def is_profile_due(profile: SearchProfile, now: datetime, jitter_ratio: float, f
     return now >= due_at
 
 
-def _normalize_exclude_keywords(raw_excludes: list[str] | str | None) -> list[str]:
-    """Schuetzt vor String-Eintraegen in der JSON-Spalte (sonst wuerde zeichenweise gefiltert!)."""
-    if not raw_excludes:
-        return []
-    if isinstance(raw_excludes, str):
-        return [x.strip().lower() for x in raw_excludes.split(",") if x.strip()]
-    return [str(x).strip().lower() for x in raw_excludes if str(x).strip()]
-
-
 def passes_profile_filters(profile: SearchProfile, item: RawListing) -> bool:
     if profile.min_price is not None and item.price < profile.min_price:
         return False
     if profile.max_price is not None and item.price > profile.max_price:
         return False
-
-    excludes = _normalize_exclude_keywords(profile.exclude_keywords)
-    if excludes:
-        haystack = f"{item.title} {item.description_short or ''}".lower()
-        for kw in excludes:
-            if kw in haystack:
-                return False
+    if matches_profile_excludes(item.title, item.description_short, profile.exclude_keywords):
+        return False
     return True
 
 
@@ -159,13 +146,15 @@ def scan_profile(
             )
 
             if existing is None:
-                # Stufe 2 (Detail-Cache): Beim initialen Baseline-Scan sparen wir Detail-Requests;
-                # bei Delta-Scans laden wir Details fuer neue Inserate (gedeckelt gegen Rate-Limits).
                 if not is_baseline and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
                     enriched = adapter.fetch_detail(raw)
                     detail_fetches += 1
                 else:
                     enriched = raw
+
+                # Nach Detail-Fetch noch einmal gegen die vollstaendige Beschreibung filtern
+                if enriched is not raw and not passes_profile_filters(profile, enriched):
+                    continue
 
                 score_info = calculate_deal_score(
                     price=enriched.price,
@@ -203,7 +192,6 @@ def scan_profile(
                 db.add(PriceHistory(listing_id=listing.id, price=listing.price, recorded_at=now))
                 new_count += 1
 
-                # Bei echten Plattformen den ersten Baseline-Scan ohne Discord-Spam einlesen
                 if not is_baseline or profile.platform.lower() == "mock":
                     msg_id = notifier.notify_new_deal(profile, listing, score_info)
                     if msg_id:
