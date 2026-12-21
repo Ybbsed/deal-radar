@@ -31,6 +31,18 @@ DEFAULT_HEADERS = {
     "Accept-Language": "de-AT,de;q=0.9,en;q=0.8",
 }
 
+AUSTRIAN_STATES = {
+    "wien",
+    "niederösterreich",
+    "oberösterreich",
+    "steiermark",
+    "tirol",
+    "salzburg",
+    "kärnten",
+    "vorarlberg",
+    "burgenland",
+}
+
 
 class WillhabenAdapter(BasePlatformAdapter):
     """
@@ -63,7 +75,6 @@ class WillhabenAdapter(BasePlatformAdapter):
         if not raw_keywords:
             return [""]
         parts = [kw.strip() for kw in raw_keywords.split(",") if kw.strip()]
-        # Duplikate (case-insensitiv) unter Beibehaltung der Reihenfolge entfernen
         unique: list[str] = []
         seen: set[str] = set()
         for kw in parts:
@@ -104,7 +115,6 @@ class WillhabenAdapter(BasePlatformAdapter):
         is_multi_kw = len(keywords) > 1
 
         if is_multi_kw:
-            # Bei vielen kommagetrennten Keywords pro Profil sparsam bleiben (verhindert 429/Timeouts)
             max_pages = 2 if is_baseline else 1
         else:
             max_pages = self.max_baseline_pages if is_baseline else self.delta_pages
@@ -147,7 +157,6 @@ class WillhabenAdapter(BasePlatformAdapter):
                                 collected.append(item)
                                 new_on_page += 1
 
-                        # Weniger als volle Seite -> alle Treffer fuer dieses Keyword erfasst
                         if len(page_items) < (self.rows_per_page - 2) or new_on_page == 0:
                             kw_exhausted = True
                             break
@@ -155,7 +164,6 @@ class WillhabenAdapter(BasePlatformAdapter):
                     if not kw_exhausted:
                         all_queries_exhausted = False
 
-            # Sold-Tracker darf missed_scans nur hochzaehlen, wenn alle Ergebnisse komplett erfasst wurden
             is_complete = is_baseline or all_queries_exhausted
             return ScanResult(listings=collected, is_complete=is_complete, status="ok")
 
@@ -267,7 +275,17 @@ class WillhabenAdapter(BasePlatformAdapter):
             image_url = img_list[0].get("mainImageUrl") or img_list[0].get("thumbnailImageUrl")
 
         body = (attrs.get("BODY_DYN") or "").strip()[:1000] or None
-        condition = attrs.get("CONDITION") or attrs.get("STATE") or None
+
+        # WICHTIG: Bei Willhaben ist STATE das Bundesland (Wien, Tirol, ...), NICHT der Zustand!
+        raw_condition = (
+            attrs.get("CONDITION")
+            or attrs.get("PRODUCT_CONDITION")
+            or attrs.get("ITEM_CONDITION")
+            or None
+        )
+        if raw_condition and raw_condition.strip().lower() in AUSTRIAN_STATES:
+            raw_condition = None
+
         paylivery = str(attrs.get("PAYLIVERY", "")).lower() in ("true", "1", "yes")
 
         return RawListing(
@@ -278,7 +296,7 @@ class WillhabenAdapter(BasePlatformAdapter):
             currency="EUR",
             description_short=body,
             location=location,
-            condition=condition,
+            condition=raw_condition,
             shipping_available=paylivery,
             url=url,
             image_url=image_url,

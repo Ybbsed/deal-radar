@@ -11,17 +11,36 @@ from app.models import Listing, ReferencePrice, SearchProfile, utcnow
 
 # Keyword-Malus (Abzug in Punkten fuer wertmindernde Hinweise im Titel/Beschreibung)
 KEYWORD_PENALTIES: dict[str, int] = {
-    "ohne ovp": 10,
-    "gebrauchsspuren": 8,
-    "kratzer": 10,
+    "ohne ovp": 8,
+    "gebrauchsspuren": 6,
+    "kratzer": 8,
     "leicht defekt": 20,
     "bastler": 25,
-    "fehlt": 12,
-    "ohne kabel": 8,
-    "ohne ladegeraet": 8,
-    "ohne ladegerät": 8,
-    "ohne controller": 12,
+    "fehlt": 10,
+    "ohne kabel": 6,
+    "ohne ladegeraet": 6,
+    "ohne ladegerät": 6,
+    "ohne controller": 10,
 }
+
+# Lockpreis- / Einzelpreis-Hinweise (typische 1-2 EUR Willhaben-Platzhalter bei Sammlungsaufloesungen)
+PLACEHOLDER_HINTS: tuple[str, ...] = (
+    "pro stück",
+    "pro stueck",
+    "je stück",
+    "je stueck",
+    "preis pro",
+    "ab 1€",
+    "ab 1 €",
+    "ab 2€",
+    "ab 2 €",
+    "symbolpreis",
+    "preis auf anfrage",
+    "macht mir angebote",
+    "macht angebote",
+    "preisliste",
+    "einzelverkauf",
+)
 
 # Positive Signale fuer Sammler/Neuware
 KEYWORD_BONUSES: dict[str, int] = {
@@ -30,6 +49,7 @@ KEYWORD_BONUSES: dict[str, int] = {
     "inkl. rechnung": 4,
     "garantie": 4,
     "mint": 3,
+    "neuwertig": 2,
 }
 
 
@@ -44,9 +64,10 @@ class ScoreResult:
 def refresh_db_medians(db: Session, profile_id: int) -> None:
     """
     Berechnet und speichert `db_median_active` und `db_median_sold` in `reference_prices`.
-    Bleibt auch erhalten, wenn alte Inserate spaeter archiviert und geloescht werden.
+    Ignoriert offensichtliche 1-2 EUR Lockpreise fuer einen saubereren Markt-Median,
+    sofern genuegend regulaere Inserate vorhanden sind.
     """
-    active_prices = list(
+    active_raw = list(
         db.scalars(
             select(Listing.price).where(
                 Listing.profile_id == profile_id,
@@ -55,7 +76,7 @@ def refresh_db_medians(db: Session, profile_id: int) -> None:
             )
         )
     )
-    sold_prices = list(
+    sold_raw = list(
         db.scalars(
             select(Listing.price).where(
                 Listing.profile_id == profile_id,
@@ -64,6 +85,13 @@ def refresh_db_medians(db: Session, profile_id: int) -> None:
             )
         )
     )
+
+    def _clean_prices(vals: list[float]) -> list[float]:
+        non_bait = [v for v in vals if v > 2.0]
+        return non_bait if len(non_bait) >= 5 else vals
+
+    active_prices = _clean_prices(active_raw)
+    sold_prices = _clean_prices(sold_raw)
 
     now = utcnow()
     for source, values in (
@@ -108,18 +136,8 @@ def resolve_reference_price(db: Session, profile: SearchProfile) -> tuple[float 
         for rp in db.scalars(select(ReferencePrice).where(ReferencePrice.profile_id == profile.id))
     }
 
-    # Prioritaetskette aufbauen (bevorzugte Quelle nach vorne, danach Fallback)
-    candidates: list[tuple[str, float | None]] = []
     pref = (profile.reference_source or "db_median").lower()
-
-    if pref == "target_price":
-        candidates = [
-            ("target_price", profile.target_price),
-            ("geizhals", refs.get("geizhals")),
-            ("db_median_sold", refs.get("db_median_sold")),
-            ("db_median_active", refs.get("db_median_active")),
-        ]
-    elif pref == "geizhals":
+    if pref == "geizhals":
         candidates = [
             ("geizhals", refs.get("geizhals")),
             ("target_price", profile.target_price),
@@ -127,7 +145,6 @@ def resolve_reference_price(db: Session, profile: SearchProfile) -> tuple[float 
             ("db_median_active", refs.get("db_median_active")),
         ]
     else:
-        # Standard laut Spec: target_price -> geizhals -> db_median (sold/active)
         candidates = [
             ("target_price", profile.target_price),
             ("geizhals", refs.get("geizhals")),
@@ -154,39 +171,51 @@ def calculate_deal_score(
     is_new: bool = False,
 ) -> ScoreResult:
     """
-    Berechnet einen Deal-Score von 0 bis 100 Punkten:
-      - Basis-Score 50 bei Preis == Referenzpreis
-      - Prozentuale Ersparnis: +1.15 Punkte pro % unter Referenz (bzw. Abzug darueber)
-      - Frische-Bonus: +8 Punkte fuer brandneue Inserate (<= 15 Min alt)
-      - Keyword-Malus / -Bonus fuer Zustandshinweise
+    Kalibrierter Deal-Score (0 bis 100 Punkte):
+      - Basis 50 bei Preis == Referenzpreis
+      - Ausgewogene Steigung: +0.50 Punkte pro % Ersparnis
+        -> ~30 % unter Referenz + frisch => 70 Punkte (Alert-Schwelle)
+        -> ~50 % unter Referenz + frisch => 80 Punkte (Top-Deal)
+        -> ~85-90 % unter Referenz       => 95-100 Punkte (echter Ausreisser)
+      - Lockpreis-Schutz:
+        -> <= 2 EUR bei Referenz >= 15 EUR wird hart auf max. 30 gedeckelt (kein Discord-Spam)
+        -> Platzhalter-Texte ("pro Stueck", "Preisliste", "ab 1 €") werden auf max. 55 gedeckelt
+      - Frische-Bonus: +5 Punkte (<= 15 Min), +2 Punkte (<= 60 Min)
     """
     score = 50.0
     savings_pct: float | None = None
 
     if reference_price and reference_price > 0 and price >= 0:
         savings_pct = round(((reference_price - price) / reference_price) * 100.0, 1)
-        score = 50.0 + (savings_pct * 1.15)
+        score = 50.0 + (savings_pct * 0.50)
 
     # Frische-Bonus
     if is_new:
-        score += 8.0
+        score += 5.0
     elif first_seen_at is not None:
         now = datetime.now(timezone.utc)
         fs = first_seen_at if first_seen_at.tzinfo else first_seen_at.replace(tzinfo=timezone.utc)
         age_min = (now - fs).total_seconds() / 60.0
         if age_min <= 15:
-            score += 8.0
+            score += 5.0
         elif age_min <= 60:
-            score += 4.0
+            score += 2.0
+
+    haystack = " ".join(filter(None, [title, description_short, condition])).lower()
 
     # Keyword-Malus & Bonus
-    haystack = " ".join(filter(None, [title, description_short, condition])).lower()
     for kw, penalty in KEYWORD_PENALTIES.items():
         if kw in haystack:
             score -= penalty
     for kw, bonus in KEYWORD_BONUSES.items():
         if kw in haystack:
             score += bonus
+
+    # Lockpreis- / Platzhalter-Schutz (harte Deckelung gegen 1-2 EUR Sammlungs-Lockpreise)
+    if reference_price and reference_price >= 15.0 and price <= 2.0:
+        score = min(score - 45.0, 30.0)
+    elif any(hint in haystack for hint in PLACEHOLDER_HINTS):
+        score = min(score - 30.0, 55.0)
 
     clamped = max(0, min(100, int(round(score))))
     return ScoreResult(

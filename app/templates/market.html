@@ -20,19 +20,19 @@
   <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
     <div class="text-xs text-slate-400">Ø Online-Dauer (Time-to-Sell)</div>
     <div class="text-2xl font-bold text-emerald-400 mt-1">
-      {{ "%.1f Min"|format(avg_time_to_sell) if avg_time_to_sell is not none else "n/a" }}
+      {{ "%.1f Min"|format(avg_time_to_sell) if avg_time_to_sell is not none else "k. A." }}
     </div>
   </div>
   <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
     <div class="text-xs text-slate-400">Median-Preis (Aktiv)</div>
     <div class="text-2xl font-bold text-sky-400 mt-1">
-      {{ "%.2f €"|format(median_active) if median_active is not none else "n/a" }}
+      {{ "%.2f €"|format(median_active) if median_active is not none else "k. A." }}
     </div>
   </div>
   <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
     <div class="text-xs text-slate-400">Median-Preis (Verkauft)</div>
     <div class="text-2xl font-bold text-amber-400 mt-1">
-      {{ "%.2f €"|format(median_sold) if median_sold is not none else "n/a" }}
+      {{ "%.2f €"|format(median_sold) if median_sold is not none else "k. A." }}
     </div>
   </div>
   <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
@@ -46,7 +46,7 @@
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <div>
       <h2 class="text-base font-semibold">🗄️ Archiv-Monate laden (Cold Storage)</h2>
-      <p class="text-xs text-slate-400">Laedt die gewuenschte <code>archive_YYYY-MM.csv.gz</code> einmalig per <code>gdrive_file_id</code> in <code>./archive_cache/</code> (keine Live-Queries gegen Google Drive).</p>
+      <p class="text-xs text-slate-400">Lädt die gewünschte <code>archive_YYYY-MM.csv.gz</code> einmalig per <code>gdrive_file_id</code> in <code>./archive_cache/</code> (keine Live-Queries gegen Google Drive).</p>
     </div>
     {% if archives %}
       <form hx-get="/api/archive/load" hx-target="#archive-result" hx-swap="innerHTML" class="flex items-center gap-2 text-sm">
@@ -66,10 +66,10 @@
   <div id="archive-result"></div>
 </section>
 
-<!-- Schnellste Verkaeufe & Referenzpreise -->
+<!-- Schnellste Verkäufe & Referenzpreise -->
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
   <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-5">
-    <h2 class="text-base font-semibold mb-3">⚡ Schnellste Verkaeufe (Live-DB)</h2>
+    <h2 class="text-base font-semibold mb-3">⚡ Schnellste Verkäufe (Live-DB)</h2>
     {% if fastest_sold %}
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
@@ -102,7 +102,7 @@
         </table>
       </div>
     {% else %}
-      <p class="text-sm text-slate-400">Noch keine als verkauft markierten Inserate (benoetigt 3 vollstaendige Scans ohne Treffer).</p>
+      <p class="text-sm text-slate-400">Noch keine als verkauft markierten Inserate (benötigt 3 vollständige Scans ohne Treffer).</p>
     {% endif %}
   </section>
 

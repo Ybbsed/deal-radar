@@ -9,18 +9,19 @@ from app.models import SearchProfile
 
 logger = logging.getLogger(__name__)
 
-# Sauber als UTF-8 Datei im Repo: keine PowerShell-Pipe-Encoding-Fehler und
-# exclude_keywords korrekt als Python-Liste (JSON-Array in Postgres).
+# Sauber als UTF-8 Datei im Repo: echte JSON-Listen fuer exclude_keywords,
+# sinnvolle min_price-Grenzen gegen 1-2 EUR Lockpreise und weniger Beifang-Keywords.
 BASE_PROFILES = [
     {
         "name": "Pokémon Spiele & Misspells",
         "category": "pokemon",
         "platforms": ["willhaben", "vinted"],
-        "keywords": "pokemon,pokemn,pokemo,pockemon,pokémon,pikachu,smaragd,platin,heartgold,soulsilver",
+        "keywords": "pokemon,pokemn,pokemo,pockemon,pokémon,pikachu,pokemon smaragd,pokemon platin,heartgold,soulsilver",
         "exclude_keywords": [
             "karte", "karten", "tcg", "booster", "display", "holo",
             "psa", "grading", "plüsch", "figur", "sammelkarten",
         ],
+        "min_price": 5.0,
         "max_price": 120.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_POKEMON",
     },
@@ -33,6 +34,7 @@ BASE_PROFILES = [
             "karte", "karten", "defekt", "hülle", "leer",
             "tasche", "ladekabel", "stift", "folie",
         ],
+        "min_price": 3.0,
         "max_price": 10.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
@@ -43,12 +45,13 @@ BASE_PROFILES = [
         "keywords": (
             "ps3,ps2,playstation 3,playstation 2,playstaton,xbox 360,xbox classic,"
             "gamecube,game cube,nintendo wii,wii u,nintendo switch,switch oled,"
-            "switch lite,swich,konsole"
+            "switch lite,swich"
         ),
         "exclude_keywords": [
             "ps1", "playstation 1", "psx", "n64", "nintendo 64", "snes", "nes",
             "defekt", "bastler", "karton", "ovp leer", "nur verpackung",
         ],
+        "min_price": 20.0,
         "max_price": 200.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
@@ -61,6 +64,7 @@ BASE_PROFILES = [
             "defekt", "bastler", "hülle", "tasche", "ladekabel",
             "karte", "karten", "folie",
         ],
+        "min_price": 15.0,
         "max_price": 150.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
@@ -73,6 +77,7 @@ BASE_PROFILES = [
             "nintendo sammlung,ps2 sammlung,ps3 sammlung,handheld konvolut,dachbodenfund spiele"
         ),
         "exclude_keywords": ["karte", "karten", "tcg", "booster", "fifa", "pes"],
+        "min_price": 15.0,
         "max_price": 300.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
@@ -82,6 +87,7 @@ BASE_PROFILES = [
         "platforms": ["willhaben", "vinted"],
         "keywords": "gamecube controller,dualshock 3,switch pro controller,joy con,wii u pro controller",
         "exclude_keywords": ["defekt", "drift", "hülle", "kappe", "gummi", "silikon"],
+        "min_price": 5.0,
         "max_price": 45.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
     },
@@ -91,6 +97,7 @@ BASE_PROFILES = [
         "platforms": ["willhaben"],
         "keywords": "grafikkarte,rtx,radeon rx,ryzen,gaming pc,ddr4,ddr5,nvme ssd,mainboard",
         "exclude_keywords": ["defekt", "bastler", "ovp", "verpackung", "karton", "lüfter", "kabel"],
+        "min_price": 20.0,
         "max_price": 400.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_TECH",
     },
@@ -103,6 +110,7 @@ BASE_PROFILES = [
             "steven king,stefen king,stephen king bücher"
         ),
         "exclude_keywords": ["hörbuch", "cd", "dvd"],
+        "min_price": 5.0,
         "max_price": 80.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
     },
@@ -112,6 +120,7 @@ BASE_PROFILES = [
         "platforms": ["willhaben", "vinted"],
         "keywords": "one piece manga,manga sammlung,manga konvolut,manga paket,manga komplett,onepiece manga",
         "exclude_keywords": ["figur", "poster", "karte", "karten", "schlüsselanhänger"],
+        "min_price": 10.0,
         "max_price": 200.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
     },
@@ -123,7 +132,8 @@ BASE_PROFILES = [
             "blu-ray sammlung,bluray sammlung,blu ray konvolut,bluray paket,"
             "blu-ray box,steelbook sammlung,4k uhd paket"
         ),
-        "exclude_keywords": ["leere hülle", "nur hülle"],
+        "exclude_keywords": ["leere hülle", "nur hülle", "dvd"],
+        "min_price": 8.0,
         "max_price": 100.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BLURAY",
     },
@@ -131,11 +141,6 @@ BASE_PROFILES = [
 
 
 def seed_production_profiles(activate_vinted: bool = False) -> int:
-    """
-    Ersetzt bestehende SearchProfile-Eintraege durch die 19 sauberen UTF-8 Profile.
-    Vinted-Profile werden standardmaessig pausiert (is_active=False), bis der
-    VintedAdapter implementiert ist, damit die scan_logs sauber bleiben.
-    """
     init_db()
     with SessionLocal() as db:
         deleted = db.execute(delete(SearchProfile)).rowcount
@@ -151,6 +156,7 @@ def seed_production_profiles(activate_vinted: bool = False) -> int:
                     platform=platform,
                     keywords=item["keywords"],
                     exclude_keywords=list(item["exclude_keywords"]),
+                    min_price=item.get("min_price"),
                     max_price=item["max_price"],
                     reference_source="db_median",
                     scan_interval_min=15,

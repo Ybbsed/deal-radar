@@ -9,9 +9,9 @@
         </h3>
         <p class="text-xs text-slate-400">
           Quelle: <span class="font-mono text-slate-200">{{ source_label }}</span> ·
-          {{ rows|length }} Eintraege ·
-          Median-Preis: {{ "%.2f €"|format(med_price) if med_price is not none else "n/a" }} ·
-          Ø Time-to-Sell: {{ "%.1f Min"|format(avg_tts) if avg_tts is not none else "n/a" }}
+          {{ rows|length }} Einträge ·
+          Median-Preis: {{ "%.2f €"|format(med_price) if med_price is not none else "k. A." }} ·
+          Ø Time-to-Sell: {{ "%.1f Min"|format(avg_tts) if avg_tts is not none else "k. A." }}
         </p>
       </div>
     </div>
@@ -57,7 +57,7 @@
         </table>
       </div>
     {% else %}
-      <p class="text-xs text-slate-400">Archiv enthaelt keine Zeilen.</p>
+      <p class="text-xs text-slate-400">Archiv enthält keine Zeilen.</p>
     {% endif %}
   {% endif %}
 </div>

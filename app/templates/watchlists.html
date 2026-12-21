@@ -37,9 +37,9 @@
         <div>
           <label class="block text-xs text-slate-400 mb-1">Plattform</label>
           <select name="platform" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5">
-            <option value="mock">mock (Testdaten)</option>
             <option value="willhaben">willhaben</option>
             <option value="vinted">vinted (Stub)</option>
+            <option value="mock">mock (Testdaten)</option>
           </select>
         </div>
       </div>
@@ -115,11 +115,12 @@
             <div class="text-xs text-slate-400">
               Plattform: <strong class="text-slate-200">{{ p.platform }}</strong> ·
               Kategorie: <strong class="text-slate-200">{{ p.category }}</strong> ·
+              Preis: {{ "%.0f €"|format(p.min_price) if p.min_price else "0 €" }} – {{ "%.0f €"|format(p.max_price) if p.max_price else "∞" }} ·
               Intervall: {{ p.scan_interval_min }} Min ·
-              Alert ≥ {{ p.min_score_for_alert }} ·
-              Webhook-Env: <code>{{ p.discord_webhook_env_key or ('DISCORD_WEBHOOK_' + p.category|upper) }}</code>
+              Alert ≥ {{ p.min_score_for_alert }}
             </div>
             <div class="text-[11px] text-slate-500">
+              Webhook-Env: <code>{{ p.discord_webhook_env_key or ('DISCORD_WEBHOOK_' + p.category|upper) }}</code> ·
               Zielpreis: {{ "%.0f €"|format(p.target_price) if p.target_price else "-" }} ·
               Letzter Scan: {{ p.last_scanned_at.strftime("%Y-%m-%d %H:%M UTC") if p.last_scanned_at else "Noch nie" }}
             </div>
@@ -136,9 +137,9 @@
                 {{ "Pausieren" if p.is_active else "Aktivieren" }}
               </button>
             </form>
-            <form method="post" action="/watchlists/{{ p.id }}/delete" onsubmit="return confirm('Suchprofil wirklich loeschen?');">
+            <form method="post" action="/watchlists/{{ p.id }}/delete" onsubmit="return confirm('Suchprofil wirklich löschen?');">
               <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300">
-                Loeschen
+                Löschen
               </button>
             </form>
           </div>
