@@ -29,7 +29,8 @@ from app.scoring import calculate_deal_score, refresh_db_medians, resolve_refere
 logger = logging.getLogger(__name__)
 
 SOLD_MISSED_SCANS_THRESHOLD = 3
-MAX_DETAIL_FETCHES_PER_PROFILE = 8
+MAX_DETAIL_FETCHES_PER_PROFILE = 6
+MAX_FOREIGN_AI_CHECKS_PER_PROFILE = 12
 
 
 def _chunked(seq: list, size: int = 500):
@@ -122,6 +123,7 @@ def scan_profile(
 
     is_baseline = profile.last_scanned_at is None
     is_auction_platform = profile.platform.lower() in AUCTION_PLATFORMS
+    is_vinted = profile.platform.lower() == "vinted"
     previous_ok_scans = (
         db.scalar(
             select(func.count(ScanLog.id)).where(
@@ -155,6 +157,7 @@ def scan_profile(
     updated_count = 0
     found_count = 0
     detail_fetches = 0
+    foreign_skipped = 0
 
     if scan_result.status == "ok":
         _refresh_geizhals_reference_if_needed(db, profile)
@@ -177,6 +180,7 @@ def scan_profile(
                 existing_map[row.external_id] = row
 
         newly_created: list[tuple[Listing, object]] = []
+        foreign_queue: list[tuple[RawListing, object, str]] = []
 
         for raw in filtered_items:
             content_hash = compute_content_hash(raw.external_id, raw.price, raw.title)
@@ -189,18 +193,25 @@ def scan_profile(
             )
 
             if existing is None:
+                # ------------------------------------------------------------------
+                # VINTED AUSLANDS-SCHUTZ (FR / IT / ES / NL / PL / unklare EU-Herkunft):
+                # 1) Bei sprachneutralen/unklaren Vinted-Inseraten kurz per Detail-Fetch
+                #    echtes Land pruefen (max 6x/Profil) — vielleicht ist es doch AT!
+                # 2) Bleibt es Ausland: beim Baseline-Scan direkt ueberspringen (0 Bloat),
+                #    beim Delta-Scan NUR die besten Kandidaten gesammelt an Gemini senden!
+                # ------------------------------------------------------------------
+                enriched = raw
                 if (
-                    not is_baseline
-                    and not raw.description_short
+                    is_vinted
+                    and raw.is_foreign
+                    and raw.country_code is None
+                    and not is_baseline
                     and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE
                 ):
                     enriched = adapter.fetch_detail(raw)
                     detail_fetches += 1
-                else:
-                    enriched = raw
-
-                if enriched is not raw and not passes_profile_filters(profile, enriched):
-                    continue
+                    if not passes_profile_filters(profile, enriched):
+                        continue
 
                 score_price = eff_price if is_auc else enriched.price
                 score_info = calculate_deal_score(
@@ -212,6 +223,28 @@ def scan_profile(
                     reference_source=ref_source,
                     is_new=True,
                 )
+
+                if is_vinted and enriched.is_foreign:
+                    if is_baseline or not gatekeeper.is_active:
+                        foreign_skipped += 1
+                        continue
+                    # Nur vielversprechende Auslands-Kandidaten (Score >= Alert-Schwelle) ueberhaupt pruefen
+                    if score_info.score >= profile.min_score_for_alert:
+                        foreign_queue.append((enriched, score_info, content_hash))
+                    else:
+                        foreign_skipped += 1
+                    continue
+
+                if (
+                    not is_baseline
+                    and not is_vinted
+                    and not enriched.description_short
+                    and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE
+                ):
+                    enriched = adapter.fetch_detail(enriched)
+                    detail_fetches += 1
+                    if not passes_profile_filters(profile, enriched):
+                        continue
 
                 listing = Listing(
                     profile_id=profile.id,
@@ -245,6 +278,11 @@ def scan_profile(
                 newly_created.append((listing, score_info))
                 new_count += 1
             else:
+                # Bereits verworfene Auslands-Inserate nie wieder reaktivieren
+                if existing.status == "dismissed":
+                    existing.last_seen_at = now
+                    continue
+
                 existing.last_seen_at = now
                 existing.missed_scans = 0
                 if existing.status == "removed_or_sold":
@@ -266,7 +304,7 @@ def scan_profile(
                 hash_changed = existing.content_hash != content_hash
 
                 if price_changed or hash_changed:
-                    if not raw.description_short and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
+                    if not is_vinted and not raw.description_short and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
                         enriched = adapter.fetch_detail(raw)
                         detail_fetches += 1
                     else:
@@ -304,7 +342,122 @@ def scan_profile(
                     if not is_auc and price_changed and existing.price < old_price and existing.status != "dismissed":
                         notifier.notify_price_drop(profile, existing, old_price, score_info)
 
-        # Alle neuen Listings speichern & Alert-Kandidaten gesammelt durch den KI-Gatekeeper + SUPER-HOT Kurator pruefen
+        # ------------------------------------------------------------------
+        # Auslands-Vinted VIP-Check ueber Gemini (nur die Top-Kandidaten)
+        # ------------------------------------------------------------------
+        if foreign_queue:
+            foreign_queue.sort(key=lambda tup: tup[1].score, reverse=True)
+            to_check = foreign_queue[:MAX_FOREIGN_AI_CHECKS_PER_PROFILE]
+            foreign_skipped += max(0, len(foreign_queue) - len(to_check))
+
+            ai_foreign = gatekeeper.evaluate_batch(
+                profile_name=profile.name,
+                category=profile.category,
+                candidates=[
+                    {
+                        "id": raw_item.external_id,
+                        "platform": raw_item.platform,
+                        "title": raw_item.title,
+                        "price": raw_item.price,
+                        "description": raw_item.description_short,
+                        "score": sc.score,
+                        "is_foreign": True,
+                        "location": raw_item.location,
+                        "country_code": raw_item.country_code,
+                    }
+                    for raw_item, sc, _ in to_check
+                ],
+            )
+
+            approved_foreign: list[tuple[Listing, object, object]] = []
+            for raw_item, sc, chash in to_check:
+                dec = ai_foreign.get(raw_item.external_id)
+                approved = bool(dec and dec.keep)
+                if approved:
+                    loc_tag = raw_item.location or "Vinted (Ausland)"
+                    if "KI-Tipp" not in loc_tag:
+                        loc_tag = f"{loc_tag} · KI-Tipp"
+                    listing = Listing(
+                        profile_id=profile.id,
+                        platform=raw_item.platform,
+                        external_id=raw_item.external_id,
+                        title=raw_item.title[:300],
+                        description_short=(raw_item.description_short or "")[:1000] or None,
+                        price=raw_item.price,
+                        previous_price=None,
+                        currency=raw_item.currency or "EUR",
+                        location=loc_tag[:160],
+                        condition=raw_item.condition,
+                        shipping_available=True,
+                        url=raw_item.url,
+                        image_url=raw_item.image_url,
+                        is_auction=False,
+                        deal_score=sc.score,
+                        content_hash=chash,
+                        status="active",
+                        missed_scans=0,
+                        first_seen_at=now,
+                        last_seen_at=now,
+                    )
+                    db.add(listing)
+                    existing_map[raw_item.external_id] = listing
+                    approved_foreign.append((listing, sc, dec))
+                    new_count += 1
+                else:
+                    # Als dismissed merken, damit wir dasselbe Auslands-Inserat beim naechsten Scan
+                    # NICHT nochmal an die Gemini-API schicken (spart Tokens & haelt Feed leer)
+                    stub = Listing(
+                        profile_id=profile.id,
+                        platform=raw_item.platform,
+                        external_id=raw_item.external_id,
+                        title=raw_item.title[:300],
+                        description_short=None,
+                        price=raw_item.price,
+                        currency=raw_item.currency or "EUR",
+                        location=raw_item.location,
+                        condition=raw_item.condition,
+                        shipping_available=True,
+                        url=raw_item.url,
+                        image_url=None,
+                        is_auction=False,
+                        deal_score=sc.score,
+                        content_hash=chash,
+                        status="dismissed",
+                        missed_scans=0,
+                        first_seen_at=now,
+                        last_seen_at=now,
+                    )
+                    db.add(stub)
+                    existing_map[raw_item.external_id] = stub
+                    foreign_skipped += 1
+
+            if approved_foreign:
+                db.flush()
+                for listing, sc, dec in approved_foreign:
+                    db.add(PriceHistory(listing_id=listing.id, price=listing.price, recorded_at=now))
+                    note_txt = f"🌍 Auslands-Empfehlung: {dec.reason}" if dec.reason else "🌍 Auslands-Empfehlung (Gemini)"
+                    is_hot = bool(dec.super_hot)
+                    msg_id = notifier.notify_new_deal(
+                        profile,
+                        listing,
+                        sc,
+                        ai_note=note_txt,
+                        is_super_hot=is_hot,
+                        super_hot_pitch=dec.super_hot_pitch if is_hot else None,
+                    )
+                    if msg_id:
+                        listing.discord_message_id = msg_id
+                    logger.info(
+                        "🌍 Auslands-Vinted freigegeben (%s) | '%s' (%.2f €) | %s",
+                        "SUPER-HOT" if is_hot else "KI-Empfehlung",
+                        listing.title[:60],
+                        listing.price,
+                        dec.reason or "",
+                    )
+
+        # ------------------------------------------------------------------
+        # Normale lokale Inserate speichern & durch KI-Gatekeeper + SUPER-HOT pruefen
+        # ------------------------------------------------------------------
         if newly_created:
             db.flush()
             for listing, _ in newly_created:
@@ -337,6 +490,7 @@ def scan_profile(
                                 "effective_price": l.effective_price,
                                 "description": l.description_short,
                                 "score": l.deal_score,
+                                "is_foreign": False,
                             }
                             for l, _, _ in alert_queue
                         ],
@@ -433,6 +587,7 @@ def scan_profile(
                             "effective_price": a.effective_price,
                             "description": a.description_short,
                             "score": a.deal_score,
+                            "is_foreign": False,
                         }
                         for a, _ in eligible_ending
                     ],
@@ -541,8 +696,9 @@ def scan_profile(
     db.add(log_entry)
     db.commit()
 
+    extra_note = f" | ausland_skip={foreign_skipped}" if foreign_skipped else ""
     logger.info(
-        "Scan abgeschlossen | Profil #%d '%s' (%s) | status=%s | found=%d new=%d updated=%d | %dms",
+        "Scan abgeschlossen | Profil #%d '%s' (%s) | status=%s | found=%d new=%d updated=%d%s | %dms",
         profile.id,
         profile.name,
         profile.platform,
@@ -550,6 +706,7 @@ def scan_profile(
         found_count,
         new_count,
         updated_count,
+        extra_note,
         duration_ms,
     )
     return log_entry
@@ -565,7 +722,7 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
     query_cache: dict[tuple, ScanResult] = {}
 
     if gatekeeper.is_active:
-        logger.info("KI-Gatekeeper + Super-Hot Kurator aktiv (Modell: %s).", settings.gemini_model)
+        logger.info("KI-Gatekeeper + Super-Hot Kurator aktiv (Modell: %s | Vinted-Laender: %s).", settings.gemini_model, ",".join(settings.vinted_allowed_countries))
     else:
         logger.info("KI-Gatekeeper inaktiv (kein GEMINI_API_KEY gesetzt - normale Filter laufen weiter).")
 

@@ -4,9 +4,14 @@ import logging
 from sqlalchemy import delete, select
 
 from app.adapters.willhaben_adapter import AUSTRIAN_STATES
-from app.config import configure_logging
+from app.config import configure_logging, get_settings
 from app.database import SessionLocal, init_db
-from app.filters import is_pokemon_tech_listing, matches_profile_excludes, matches_profile_relevance
+from app.filters import (
+    classify_vinted_origin,
+    is_pokemon_tech_listing,
+    matches_profile_excludes,
+    matches_profile_relevance,
+)
 from app.models import Listing, PriceHistory, SearchProfile
 from app.scoring import calculate_deal_score, refresh_db_medians, resolve_reference_price
 from app.seed_profiles import BASE_PROFILES
@@ -21,12 +26,14 @@ def _chunked(seq: list, size: int = 500):
 
 def run_data_cleanup(activate_vinted: bool = True) -> None:
     """
-    Idempotentes Upgrade & Cleanup auf der bestehenden Neon-DB:
-      1. Fuehrt Schema-Migrationen aus (fuegt Auktionsspalten hinzu, ohne Daten zu loeschen).
-      2. Aktiviert die Vinted-Profile und legt die 6 Liquidierungs-/Auktions-Profile an.
-      3. Bereinigt alle bestehenden Inserate gegen aktuelle Excludes & Relevanz-Filter.
+    Idempotentes Upgrade & Cleanup auf Neon:
+      1. Synchronisiert Suchprofile (inkl. neuer FR/IT-Card-Excludes).
+      2. Entfernt sofort bestehende Auslands-Vinted-Altlasten (FR/IT/ES/NL/PL/unklar) aus dem aktiven Feed
+         und markiert echte AT/DACH-Vinted-Inserate sauber im Standort.
+      3. Bereinigt alle Inserate gegen aktuelle Excludes & Relevanz-Filter.
     """
     init_db()
+    allowed_countries = get_settings().vinted_allowed_countries
 
     with SessionLocal() as db:
         existing_by_name = {
@@ -97,6 +104,7 @@ def run_data_cleanup(activate_vinted: bool = True) -> None:
 
         profiles = list(db.scalars(select(SearchProfile).order_by(SearchProfile.id)))
         total_deleted = 0
+        total_vinted_foreign_removed = 0
         total_updated = 0
 
         for profile in profiles:
@@ -105,7 +113,7 @@ def run_data_cleanup(activate_vinted: bool = True) -> None:
                 continue
 
             delete_ids: list[int] = []
-            keep_items: list[Listing] = []
+            keep_items: list[tuple[Listing, str | None]] = []
 
             for item in listings:
                 cmp_price = item.effective_price if (item.is_auction and item.effective_price is not None) else item.price
@@ -116,10 +124,28 @@ def run_data_cleanup(activate_vinted: bool = True) -> None:
                 irrelevant = not matches_profile_relevance(
                     profile.name, profile.category, item.title, item.description_short
                 )
-                if item.status == "active" and (too_cheap or excluded or irrelevant):
+
+                new_loc = item.location
+                foreign_vinted_bloat = False
+                if item.platform == "vinted" and item.status == "active":
+                    # Bereits von Gemini als KI-Tipp markierte Auslands-Deals behalten
+                    if "KI-Tipp" not in (item.location or ""):
+                        loc_label, _, is_foreign, _ = classify_vinted_origin(
+                            title=item.title,
+                            description_short=item.description_short,
+                            allowed_countries=allowed_countries,
+                        )
+                        if is_foreign:
+                            foreign_vinted_bloat = True
+                        else:
+                            new_loc = loc_label
+
+                if item.status == "active" and (too_cheap or excluded or irrelevant or foreign_vinted_bloat):
                     delete_ids.append(item.id)
+                    if foreign_vinted_bloat:
+                        total_vinted_foreign_removed += 1
                 else:
-                    keep_items.append(item)
+                    keep_items.append((item, new_loc))
 
             if delete_ids:
                 for chunk in _chunked(delete_ids, 500):
@@ -132,7 +158,7 @@ def run_data_cleanup(activate_vinted: bool = True) -> None:
             ref_price, ref_source = resolve_reference_price(db, profile)
 
             update_rows: list[dict] = []
-            for item in keep_items:
+            for item, new_loc in keep_items:
                 new_cond = item.condition
                 if new_cond and new_cond.strip().lower() in AUSTRIAN_STATES:
                     new_cond = None
@@ -147,9 +173,9 @@ def run_data_cleanup(activate_vinted: bool = True) -> None:
                     first_seen_at=item.first_seen_at,
                     is_new=False,
                 )
-                if item.deal_score != res.score or item.condition != new_cond:
+                if item.deal_score != res.score or item.condition != new_cond or item.location != new_loc:
                     update_rows.append(
-                        {"id": item.id, "deal_score": res.score, "condition": new_cond}
+                        {"id": item.id, "deal_score": res.score, "condition": new_cond, "location": new_loc}
                     )
 
             for chunk in _chunked(update_rows, 500):
@@ -157,17 +183,19 @@ def run_data_cleanup(activate_vinted: bool = True) -> None:
             total_updated += len(update_rows)
             db.commit()
 
-            logger.info(
-                "Profil '%s' bereinigt | entfernt: %d | behalten: %d | aktualisiert: %d",
-                profile.name,
-                len(delete_ids),
-                len(keep_items),
-                len(update_rows),
-            )
+            if delete_ids or update_rows:
+                logger.info(
+                    "Profil '%s' bereinigt | entfernt: %d | behalten: %d | aktualisiert: %d",
+                    profile.name,
+                    len(delete_ids),
+                    len(keep_items),
+                    len(update_rows),
+                )
 
         logger.info(
-            "FERTIG | Gesamt entfernt: %d | Aktualisiert: %d | Pokemon-Tech verschoben: %d",
+            "FERTIG | Gesamt entfernt: %d (davon Vinted-Ausland: %d) | Aktualisiert: %d | Pokemon-Tech verschoben: %d",
             total_deleted,
+            total_vinted_foreign_removed,
             total_updated,
             moved_to_pkmn_tech,
         )

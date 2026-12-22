@@ -23,8 +23,10 @@ POKEMON_CLOTHING_EXCLUDES: list[str] = [
 ]
 
 POKEMON_CARD_EXCLUDES: list[str] = [
-    "karte", "karten", "tcg", "booster", "display", "holo",
-    "psa", "grading", "sammelkarten", "etb", "top trainer box",
+    "karte", "karten", "carte", "cartes", "card", "cards", "tcg", "booster",
+    "display", "holo", "psa", "grading", "gradée", "gradata", "sammelkarten",
+    "etb", "top trainer box", "vmax", "vstar", "full art", "alt art",
+    "fan-art", "fanart", "orica", "bustina", "coffret dresseur",
 ]
 
 BOOK_JUNK_EXCLUDES: list[str] = [
@@ -71,7 +73,7 @@ BASE_PROFILES = [
         "platforms": ["willhaben", "vinted"],
         "keywords": "nintendo ds,nintendo 3ds,nds,3ds spiel,2ds spiel,zelda,mario,fire emblem,metroid",
         "exclude_keywords": [
-            "karte", "karten", "defekt", "hülle", "leer",
+            "karte", "karten", "carte", "cartes", "defekt", "hülle", "leer",
             "tasche", "ladekabel", "stift", "folie",
         ],
         "min_price": 3.0,
@@ -102,7 +104,7 @@ BASE_PROFILES = [
         "keywords": "gameboy,game boy,gamboy,gba,nintendo ds,nintendo 3ds,new 3ds,2ds,psp,ps vita",
         "exclude_keywords": [
             "defekt", "bastler", "hülle", "tasche", "ladekabel",
-            "karte", "karten", "folie",
+            "karte", "karten", "carte", "cartes", "folie",
         ],
         "min_price": 15.0,
         "max_price": 150.0,
@@ -116,7 +118,7 @@ BASE_PROFILES = [
             "spiele sammlung,spiele konvolut,spiele paket,konsolen konvolut,"
             "nintendo sammlung,ps2 sammlung,ps3 sammlung,handheld konvolut,dachbodenfund spiele"
         ),
-        "exclude_keywords": ["karte", "karten", "tcg", "booster", "fifa", "pes"],
+        "exclude_keywords": ["karte", "karten", "carte", "cartes", "tcg", "booster", "fifa", "pes"],
         "min_price": 15.0,
         "max_price": 300.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_GAMING",
@@ -188,7 +190,7 @@ BASE_PROFILES = [
         "category": "books",
         "platforms": ["willhaben", "vinted"],
         "keywords": "one piece manga,manga sammlung,manga konvolut,manga paket,manga komplett,onepiece manga",
-        "exclude_keywords": ["figur", "poster", "karte", "karten", "schlüsselanhänger"] + BOOK_JUNK_EXCLUDES,
+        "exclude_keywords": ["figur", "poster", "karte", "karten", "carte", "schlüsselanhänger"] + BOOK_JUNK_EXCLUDES,
         "min_price": 10.0,
         "max_price": 200.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BOOKS",
@@ -220,9 +222,7 @@ BASE_PROFILES = [
         "max_price": 100.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BLURAY",
     },
-    # ==========================================================================
-    # AUKTIONEN & LIQUIDIERUNGEN (Eigener Tab /auctions + DISCORD_WEBHOOK_AUCTIONS)
-    # ==========================================================================
+    # --- AUKTIONEN & LIQUIDIERUNGEN ---
     {
         "name": "Aurena Liquidierungen: IT, Mini-PCs & Elektronik",
         "category": "auctions",
@@ -324,7 +324,7 @@ def seed_production_profiles(activate_vinted: bool = True) -> int:
                 db.add(profile)
                 count += 1
         db.commit()
-        logger.info("ERFOLG: %d Suchprofile eingetragen (Vinted=%s, Auktionen=aktiv).", count, "aktiv" if activate_vinted else "pausiert")
+        logger.info("ERFOLG: %d Suchprofile eingetragen.", count)
         return count
 
 

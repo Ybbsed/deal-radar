@@ -13,7 +13,7 @@ def main() -> None:
         print("[HINWEIS] GEMINI_API_KEY ist in .env noch nicht gesetzt.")
         return
 
-    print(f"Teste Gemini KI-Gatekeeper + SUPER-HOT Kurator ({settings.gemini_model})\n")
+    print(f"Teste Gemini KI-Gatekeeper + SUPER-HOT + Auslands-Vinted ({settings.gemini_model})\n")
 
     test_batches = [
         (
@@ -26,15 +26,7 @@ def main() -> None:
                     "title": "ASUS Dual RTX 4070 Super 12GB OVP voll funktionsfähig",
                     "price": 260.0,
                     "score": 96,
-                    "description": "Upgrade wegen Wechsel auf 5090, komplett mit OVP & Rechnung, Abholung oder PayLivery.",
-                },
-                {
-                    "id": "tech_normal_ok",
-                    "platform": "willhaben",
-                    "title": "MSI RTX 4070 Super 12GB Gaming X Slim",
-                    "price": 490.0,
-                    "score": 76,
-                    "description": "Gebraucht, funktioniert einwandfrei.",
+                    "description": "Upgrade wegen Wechsel auf 5090, komplett mit OVP & Rechnung.",
                 },
                 {
                     "id": "tech_reject",
@@ -47,32 +39,41 @@ def main() -> None:
             ],
         ),
         (
-            "Pokémon Spiele & Misspells (Willhaben)",
-            "pokemon",
+            "Handhelds (GameBoy, DS, 3DS, PSP, Vita) (Vinted)",
+            "gaming",
             [
                 {
-                    "id": "pkmn_super_hot",
-                    "platform": "willhaben",
-                    "title": "Pokemon HeartGold Nintendo DS Deutsch komplett in OVP mit Pokewalker",
-                    "price": 25.0,
-                    "score": 97,
-                    "description": "Original aus der Kindheit, getestet, alles dabei.",
-                },
-                {
-                    "id": "pkmn_normal_ok",
-                    "platform": "willhaben",
-                    "title": "Pokemon Karmesin Nintendo Switch mit Hülle",
-                    "price": 32.0,
+                    "id": "vinted_fr_normal",
+                    "platform": "vinted",
+                    "title": "Nintendo 3DS bleu en bon état avec chargeur",
+                    "price": 115.0,
                     "score": 78,
-                    "description": "Einwandfrei, Versand möglich.",
+                    "description": "Console 3DS vendue avec chargeur, fonctionne bien.",
+                    "is_foreign": True,
+                    "location": "Vinted (FR · Ausland)",
+                    "country_code": "FR",
                 },
                 {
-                    "id": "pkmn_reject",
-                    "platform": "willhaben",
-                    "title": "Große Pokemon Spielesammlung - Preis pro Stück ab 5€",
-                    "price": 5.0,
-                    "score": 92,
-                    "description": "Macht mir Angebote, Preise stehen in der Liste.",
+                    "id": "vinted_fr_super_hot",
+                    "platform": "vinted",
+                    "title": "New Nintendo 3DS XL Majora's Mask Edition complète en boîte très bon état",
+                    "price": 110.0,
+                    "score": 96,
+                    "description": "Console édition limitée complète avec boîte, fonctionne parfaitement, écrans nickel.",
+                    "is_foreign": True,
+                    "location": "Vinted (FR · Ausland)",
+                    "country_code": "FR",
+                },
+                {
+                    "id": "vinted_fr_book_junk",
+                    "platform": "vinted",
+                    "title": "Pokemon Platine Version Française Nintendo DS complet",
+                    "price": 65.0,
+                    "score": 82,
+                    "description": "Jeu en français uniquement.",
+                    "is_foreign": True,
+                    "location": "Vinted (FR · Ausland)",
+                    "country_code": "FR",
                 },
             ],
         ),

@@ -24,11 +24,11 @@ FALLBACK_MODELS = (
 CATEGORY_RULES: dict[str, str] = {
     "pokemon_tech": (
         "Gesucht: Echte Pokémon Videospiele (GameBoy, GBA, DS, 3DS, Switch), Pokémon Konsolen/Handhelds oder Pokémon Technik. "
-        "ABLEHNEN: Sammelkarten/TCG/Booster/PSA, Kleidung/Anzüge/Schuhe/Kostüme, leere Hüllen/OVP, offensichtliche Fakes/Repros, Tausch/Suche."
+        "ABLEHNEN: Sammelkarten/TCG/Booster/PSA/Carte/Lotto/Fan-Art, Kleidung/Anzüge/Schuhe/Kostüme, leere Hüllen/OVP, offensichtliche Fakes/Repros, Tausch/Suche."
     ),
     "pokemon": (
         "Gesucht: Pokémon Spiele, Konsolen oder interessantes Pokémon Spielzeug/Plüsch/Sammlungen. "
-        "ABLEHNEN: Sammelkarten/TCG/Booster/PSA, jegliche Kleidung/Kinderanzüge/Pyjamas/Schuhe/Textilien, leere Verpackungen, Tausch/Suche."
+        "ABLEHNEN: Sammelkarten/TCG/Booster/PSA/Carte/Lotto/Fan-Art, jegliche Kleidung/Kinderanzüge/Pyjamas/Schuhe/Textilien, leere Verpackungen, Tausch/Suche."
     ),
     "gaming": (
         "Gesucht: Konsolen (PS2, PS3, Xbox Classic/360, GameCube, Wii, Wii U, Switch 1), Handhelds (GB/GBA/DS/3DS/PSP/Vita), "
@@ -46,12 +46,12 @@ CATEGORY_RULES: dict[str, str] = {
         "ABLEHNEN: Jedes Downgrade (z. B. RTX 3060/3070/4060, alte Mainboards, DDR4, 256GB/512GB SSDs), Laptops, Wasserkühler ohne Karte, Schmuck, Münzen, Mikrofone, Handys, Reparatur-Anzeigen."
     ),
     "books": (
-        "Gesucht: Gefragte Bücher-Pakete/Sammlungen (Stephen King, Manga-Reihen wie One Piece/Berserk/usw., beliebte Fantasy/Sci-Fi-Autoren wie Sanderson/Tolkien/Dune/Pratchett/Witcher/Warhammer/Cixin Liu). "
-        "ABLEHNEN: Esoterik, Astrologie, Random-Biografien, Kochbücher, Schulbücher, alte Lexika, einzelne unattraktive Bücher, Hörbücher/CDs/DVDs."
+        "Gesucht: Gefragte DEUTSCHE oder ENGLISCHE Bücher-Pakete/Sammlungen (Stephen King, Manga-Reihen wie One Piece/Berserk/usw., beliebte Fantasy/Sci-Fi-Autoren wie Sanderson/Tolkien/Dune/Pratchett/Witcher/Warhammer/Cixin Liu). "
+        "ABLEHNEN: Französische/Italienische/Spanische Ausgaben, Esoterik, Astrologie, Random-Biografien, Kochbücher, Schulbücher, alte Lexika, einzelne unattraktive Bücher, Hörbücher/CDs/DVDs."
     ),
     "bluray": (
-        "Gesucht: Attraktive Blu-ray Sammlungen, Konvolute, Boxen, Steelbooks oder 4K UHD Pakete. "
-        "ABLEHNEN: Reine DVD-Pakete, leere Hüllen, einzelne Standard-Filme zum Normalpreis, Lockpreise ('ab 1 € pro Stück')."
+        "Gesucht: Attraktive DEUTSCHE/AT Blu-ray Sammlungen, Konvolute, Boxen, Steelbooks oder 4K UHD Pakete. "
+        "ABLEHNEN: Französische/Italienische/Spanische Editionen (VF/ITA), reine DVD-Pakete, leere Hüllen, einzelne Standard-Filme zum Normalpreis, Lockpreise ('ab 1 € pro Stück')."
     ),
     "auctions": (
         "Gesucht: Interessante Liquidierungs-/Insolvenz-/Behörden-Lose (IT, Mini-PCs, Laptops, Gaming, Werkzeug, Restposten-Konvolute) mit echtem Wert oder Flipping-Potenzial bezogen auf den Effektivpreis. "
@@ -79,13 +79,9 @@ def _extract_json_payload(raw_text: str) -> Any:
 class AIGatekeeper:
     """
     Zweistufiger KI-Tuersteher & ULTRA-STRENGER SUPER-HOT Kurator kurz vor Discord:
-    - Prueft pro Suchprofil NUR neue Alert-Kandidaten in EINEM gebuendelten Batch-Request.
-    - Entscheidet zweistufig:
-        1) `keep` (true/false): Ist das Inserat sauber, echt und passend?
-        2) `super_hot` (true/false): Ist es ein absoluter Ausnahme-Schnapper (~45-50%+ unter Marktwert,
-           sofortiger Flipping-/Kauf-No-Brainer ohne jeden Haken)? Standard: fast immer FALSE!
-    - Fail-Open fuer normale Deals (`keep=True`), aber IMMER Fail-Closed fuer `super_hot` (`super_hot=False`),
-      damit #super-hot niemals durch einen Ausfall vollgespammt wird.
+    - Normale AT-Inserate: Fail-Open fuer `keep`, Fail-Closed fuer `super_hot`.
+    - Auslands-Vinted (`is_foreign=True`, z. B. Frankreich/Italien): STRIKT Fail-Closed!
+      Kommt NUR durch, wenn Gemini das Inserat explizit als `super_hot` ODER starke Auslands-Empfehlung freigibt.
     """
 
     def __init__(self, timeout_sec: float = 20.0, max_batch_size: int = 15):
@@ -108,11 +104,19 @@ class AIGatekeeper:
         if not candidates:
             return {}
 
-        # Fail-Open fuer keep, aber STRIKT Fail-Closed fuer super_hot!
-        decisions: dict[str, AIDecision] = {
-            str(c["id"]): AIDecision(keep=True, reason=None, super_hot=False, super_hot_pitch=None)
-            for c in candidates
-        }
+        # Fail-Open fuer normale lokale Deals, aber STRIKT Fail-Closed fuer Auslands-Vinted & super_hot!
+        decisions: dict[str, AIDecision] = {}
+        for c in candidates:
+            cid = str(c["id"])
+            if c.get("is_foreign"):
+                decisions[cid] = AIDecision(
+                    keep=False,
+                    reason="Auslands-Vinted ohne aktive KI-Freigabe uebersprungen",
+                    super_hot=False,
+                    super_hot_pitch=None,
+                )
+            else:
+                decisions[cid] = AIDecision(keep=True, reason=None, super_hot=False, super_hot_pitch=None)
 
         if not self.is_active:
             return decisions
@@ -131,6 +135,8 @@ class AIGatekeeper:
             (category or "").lower(),
             "Behalte nur wirklich passende, preislich attraktive Angebote ohne offensichtlichen Spam oder Lockpreise.",
         )
+        has_foreign = any(bool(c.get("is_foreign")) for c in chunk)
+
         compact_items = []
         for c in chunk:
             item = {
@@ -143,7 +149,24 @@ class AIGatekeeper:
             }
             if c.get("effective_price") is not None:
                 item["effective_price_eur"] = c.get("effective_price")
+            if c.get("is_foreign"):
+                item["foreign_vinted"] = True
+                item["origin"] = c.get("location") or c.get("country_code") or "Ausland"
             compact_items.append(item)
+
+        foreign_block = ""
+        if has_foreign:
+            foreign_block = (
+                "\n=== STRENGE AUSLANDS-VINTED REGEL (`foreign_vinted: true`) ===\n"
+                "Der Nutzer wohnt in OESTERREICH und moechte KEINEN Frankreich-/Italien-Spam im Feed!\n"
+                "Bei JEDEM Inserat mit `foreign_vinted: true` gilt eine extrem hohe Huerde:\n"
+                "- Setze `keep: false` fuer ALLE normalen, durchschnittlichen oder mittelmaessigen Angebote aus dem Ausland (90-95% muessen abgelehnt werden!).\n"
+                "- Setze `keep: false` fuer fremdsprachige Buecher, Manga, Blu-rays oder stark textlastige Spiele in Franzoesisch/Italienisch/Spanisch (z. B. 'Version Française', 'Pokémon Platine', 'Tome 1').\n"
+                "- Setze `keep: true` bei `foreign_vinted: true` AUSSCHLIESSLICH dann, wenn das Angebot entweder `super_hot: true` ist "
+                "ODER eine klare Top-Empfehlung, die sich trotz Auslands-Versand nach Oesterreich wirklich lohnt "
+                "(z. B. sprachneutrale Konsole/Handheld/Controller/Limited Edition/grosses Bundle deutlich ~35-50%+ unter AT-Marktpreis).\n"
+                "- Wenn du ein `foreign_vinted: true` Inserat mit `keep: true` empfiehlst, erwaehne in `reason` kurz den Grund + Herkunft.\n"
+            )
 
         return (
             "Du bist der strenge Deal-Filter UND Chef-Kurator fuer ein oesterreichisches Schnaeppchen- & Flipping-Radar.\n"
@@ -154,7 +177,8 @@ class AIGatekeeper:
             "- Tausch- oder Suchanzeigen ('Suche...', 'Tausche...')\n"
             "- Lockpreisen / Platzhaltern ('ab 1 €', 'pro Stück', 'Preis auf Anfrage', 'Preisliste', 'macht Angebote')\n"
             "- Leeren Verpackungen / nur OVP / Bastler / Defekt / gewerblicher Reparatur-Werbung\n"
-            "- Offensichtlich fachfremdem Beifang oder verbotenen Artikeln laut Kategorie-Regeln.\n\n"
+            "- Offensichtlich fachfremdem Beifang oder verbotenen Artikeln laut Kategorie-Regeln.\n"
+            f"{foreign_block}\n"
             "=== ULTRA-STRENGE REGELN FUER `super_hot` (EXTREM SELTEN!) ===\n"
             "Der Kanal #super-hot ist fuer den Nutzer ein VIP-Sofort-Alarm. 95% bis 99% aller gueltigen Deals muessen `super_hot: false` bekommen!\n"
             "Ein normal guter oder fairer Deal (z. B. 10-30% unter Marktpreis) ist NIEMALS `super_hot`!\n"
@@ -162,13 +186,7 @@ class AIGatekeeper:
             "1) `keep` ist zwingend `true` (100% echt, funktionsfaehig, passend, KEIN Lockpreis, KEIN Defekt/Repro-Verdacht).\n"
             "2) Der Preis (bei Auktionen der `effective_price_eur`) liegt MASSIV unter dem realen oesterreichischen/europaeischen Gebraucht-Marktwert "
             "(mindestens ~45-50% Ersparnis ODER ein klarer Sofort-Flip mit >40-50 € sicherem Reingewinn bzw. extremer Sammler-Unterpreisung).\n"
-            "   Beispiele fuer echtes `super_hot: true`:\n"
-            "   - Echte RTX 4070 Super funktionierend fuer 250-320 € (Marktwert ~480-550 €)\n"
-            "   - Original Pokemon HeartGold/Smaragd/Platin komplett fuer 15-35 € (Marktwert 100-180 €)\n"
-            "   - Funktionierende Switch OLED / New 3DS XL mit Spielen fuer <= 90 €\n"
-            "   - Grosser Marken-Mini-PC (OptiPlex/ThinkCentre i5 8./10. Gen+) fuer <= 50 €\n"
-            "   - Umfangreiches Manga-/Buecher-/Gaming-Konvolut mit offensichtlich massivem Weiterverkaufswert zum Bruchteilpreis.\n"
-            "3) Es gibt KEINE Zweifel am Lieferumfang (z. B. unklare 'viele Teile', unlesbarer Preis oder fragwuerdiger Text -> IMMER `super_hot: false`).\n"
+            "3) Es gibt KEINE Zweifel am Lieferumfang (unklare 'viele Teile' oder fragwuerdiger Text -> IMMER `super_hot: false`).\n"
             "4) Ein einzelnes billiges 5-10 € Standard-Spiel oder einzelnes Buch ist fast NIE `super_hot`, ausser es ist eine teure Raritaet (>40 € Marktwert).\n\n"
             "Antworte AUSSCHLIESSLICH mit einem JSON-Array im exakten Format:\n"
             '[{"id": "<id>", "keep": true, "super_hot": false, "reason": "Kurzer 1-Zeiler (max 12 Woerter)", "super_hot_pitch": null}]\n'
@@ -221,26 +239,26 @@ class AIGatekeeper:
                         continue
                     if resp.status_code == 429:
                         logger.warning(
-                            "Gemini API Rate-Limit (429) erreicht - KI-Gatekeeper pausiert fuer diesen Lauf (Fail-Open)."
+                            "Gemini API Rate-Limit (429) erreicht - KI-Gatekeeper pausiert fuer diesen Lauf."
                         )
                         self._disabled_for_run = True
                         return {}
                     if resp.status_code in (401, 403):
                         logger.error(
-                            "Gemini API-Key ungueltig/abgelehnt (HTTP %s) - KI-Gatekeeper deaktiviert (Fail-Open).",
+                            "Gemini API-Key ungueltig/abgelehnt (HTTP %s) - KI-Gatekeeper deaktiviert.",
                             resp.status_code,
                         )
                         self._disabled_for_run = True
                         return {}
 
-                    logger.warning("Gemini API HTTP %s (%s) - Fail-Open.", resp.status_code, model_name)
+                    logger.warning("Gemini API HTTP %s (%s).", resp.status_code, model_name)
                     return {}
         except httpx.HTTPError as exc:
-            logger.warning("Gemini API Netzwerkfehler (%s) - Fail-Open.", exc)
+            logger.warning("Gemini API Netzwerkfehler (%s).", exc)
             return {}
 
         if not resp_json:
-            logger.warning("KI-Gatekeeper: Kein Gemini-Modell erreichbar (%s) - Fail-Open.", ", ".join(models_to_try))
+            logger.warning("KI-Gatekeeper: Kein Gemini-Modell erreichbar (%s).", ", ".join(models_to_try))
             return {}
 
         try:
@@ -253,7 +271,7 @@ class AIGatekeeper:
                         parsed = v
                         break
             if not isinstance(parsed, list):
-                logger.warning("Gemini Antwort war kein JSON-Array (%s) - Fail-Open.", type(parsed).__name__)
+                logger.warning("Gemini Antwort war kein JSON-Array (%s).", type(parsed).__name__)
                 return {}
 
             out: dict[str, AIDecision] = {}
@@ -265,7 +283,6 @@ class AIGatekeeper:
                     continue
                 eid = str(entry["id"])
                 keep = bool(entry.get("keep", True))
-                # Sicherheit: super_hot kann niemals True sein, wenn keep False ist
                 is_hot = bool(keep and entry.get("super_hot", False))
                 reason = str(entry.get("reason") or "").strip()[:140] or None
                 pitch = str(entry.get("super_hot_pitch") or "").strip()[:220] or None
@@ -290,5 +307,5 @@ class AIGatekeeper:
             )
             return out
         except Exception as exc:
-            logger.warning("Gemini Antwort konnte nicht geparst werden (%s) - Fail-Open.", exc)
+            logger.warning("Gemini Antwort konnte nicht geparst werden (%s).", exc)
             return {}

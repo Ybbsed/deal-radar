@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import time
 from typing import Any, TYPE_CHECKING
 from urllib.parse import parse_qsl, urlencode, urlparse
@@ -9,6 +10,8 @@ from urllib.parse import parse_qsl, urlencode, urlparse
 import httpx
 
 from app.adapters.base import BasePlatformAdapter, RawListing, ScanResult
+from app.config import get_settings
+from app.filters import classify_vinted_origin, normalize_country_code
 
 if TYPE_CHECKING:
     from app.models import SearchProfile
@@ -16,7 +19,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 VINTED_WEB_BASE = "https://www.vinted.at"
-# Vinted hat /api/v2/catalog/items abgeschaltet (404) und nutzt jetzt api.vinted.<tld>/svc-catalogue/items
 VINTED_API_ENDPOINTS = (
     "https://api.vinted.at/svc-catalogue/items",
     "https://www.vinted.at/api/v2/catalog/items",
@@ -31,6 +33,15 @@ VINTED_API_HEADERS = {
     "Locale": "de-AT",
     "X-Next-App": "marketplace-web",
 }
+
+DETAIL_COUNTRY_PATTERNS = (
+    re.compile(r'"country_iso_code"\s*:\s*"([A-Za-z]{2})"'),
+    re.compile(r'"country_code"\s*:\s*"([A-Za-z]{2})"'),
+    re.compile(r'"country_title_local"\s*:\s*"([^"]{2,40})"'),
+    re.compile(r'"country_title"\s*:\s*"([^"]{2,40})"'),
+)
+DETAIL_CITY_RE = re.compile(r'"city"\s*:\s*"([^"]{2,40})"')
+DETAIL_DESC_RE = re.compile(r'"description"\s*:\s*"([^"]{5,400})"')
 
 
 def _create_vinted_session(timeout_sec: float):
@@ -57,8 +68,10 @@ def _create_vinted_session(timeout_sec: float):
 
 class VintedAdapter(BasePlatformAdapter):
     """
-    Liest oeffentliche Inserate von vinted.at ueber den aktuellen Katalog-Endpoint
-    (https://api.vinted.at/svc-catalogue/items) mit Session-Cookie-Warmup und Chrome-TLS-Impersonation.
+    Liest oeffentliche Inserate von vinted.at ueber die Katalog-API und erkennt Herkunft/Sprache:
+    - Oesterreich / DACH (je nach VINTED_ALLOWED_COUNTRIES): normaler Feed & Alerts.
+    - Ausland (FR, IT, ES, NL, BE, PL, DE...): wird als `is_foreign=True` markiert und im Worker
+      AUSSCHLIESSLICH dann durchgelassen, wenn Gemini es als SUPER-HOT oder Top-Empfehlung freigibt.
     """
 
     platform_name = "vinted"
@@ -90,7 +103,6 @@ class VintedAdapter(BasePlatformAdapter):
         return unique
 
     def _warmup_cookies(self, session: Any) -> bool:
-        # Ein leichter Request auf www.vinted.at reicht, um die anonymen Session-/DataDome-Cookies zu erhalten
         for path in ("/catalog", "/"):
             try:
                 resp = session.get(
@@ -151,7 +163,7 @@ class VintedAdapter(BasePlatformAdapter):
                 except Exception:
                     return 403, None, url
             if status == 404:
-                continue  # Naechsten Endpoint testen
+                continue
             return status, None, url
         return last_status, None, last_url
 
@@ -173,6 +185,7 @@ class VintedAdapter(BasePlatformAdapter):
             else:
                 keywords = kw_list[: self.max_keywords_per_run]
 
+        allowed_countries = get_settings().vinted_allowed_countries
         collected: list[RawListing] = []
         seen_ids: set[str] = set()
         session, engine_name = _create_vinted_session(self.timeout_sec)
@@ -204,7 +217,7 @@ class VintedAdapter(BasePlatformAdapter):
 
                 items = payload.get("items") or payload.get("catalog_items") or []
                 for raw_item in items:
-                    parsed = self._convert_item(raw_item)
+                    parsed = self._convert_item(raw_item, allowed_countries)
                     if parsed and parsed.external_id not in seen_ids:
                         seen_ids.add(parsed.external_id)
                         collected.append(parsed)
@@ -225,7 +238,68 @@ class VintedAdapter(BasePlatformAdapter):
             except Exception:
                 pass
 
-    def _convert_item(self, item: dict[str, Any]) -> RawListing | None:
+    def fetch_detail(self, listing: RawListing) -> RawListing:
+        """
+        Optionaler Detail-Abruf (wird nur fuer wenige neue/unklare Top-Kandidaten genutzt):
+        Versucht das exakte Verkaeufer-Land (AT vs. FR/IT/DE) aus der Artikelseite auszulesen.
+        """
+        allowed_countries = get_settings().vinted_allowed_countries
+        session, _ = _create_vinted_session(timeout_sec=10.0)
+        try:
+            resp = session.get(
+                listing.url,
+                headers={
+                    "Accept": "text/html,application/xhtml+xml",
+                    "Accept-Language": "de-AT,de;q=0.9,en;q=0.8",
+                },
+            )
+            if int(getattr(resp, "status_code", 0)) != 200:
+                return listing
+            html = str(resp.text or "")
+            if not html:
+                return listing
+
+            found_code = None
+            for pat in DETAIL_COUNTRY_PATTERNS:
+                m = pat.search(html)
+                if m:
+                    found_code = normalize_country_code(m.group(1))
+                    if found_code:
+                        break
+
+            m_city = DETAIL_CITY_RE.search(html)
+            city = m_city.group(1).strip() if m_city else None
+
+            desc = listing.description_short
+            m_desc = DETAIL_DESC_RE.search(html)
+            if m_desc:
+                raw_desc = m_desc.group(1).replace("\\n", " ").strip()
+                if len(raw_desc) > len(desc or ""):
+                    desc = raw_desc[:400]
+
+            if found_code or city or desc != listing.description_short:
+                loc_label, resolved_code, is_foreign, _ = classify_vinted_origin(
+                    title=listing.title,
+                    description_short=desc,
+                    country_code=found_code or listing.country_code,
+                    city=city,
+                    allowed_countries=allowed_countries,
+                )
+                listing.location = loc_label
+                listing.country_code = resolved_code
+                listing.is_foreign = is_foreign
+                listing.description_short = desc
+            return listing
+        except Exception as exc:
+            logger.debug("Vinted Detail-Check uebersprungen fuer %s: %s", listing.external_id, exc)
+            return listing
+        finally:
+            try:
+                session.close()
+            except Exception:
+                pass
+
+    def _convert_item(self, item: dict[str, Any], allowed_countries: tuple[str, ...]) -> RawListing | None:
         ext_id = str(item.get("id") or "").strip()
         title = str(item.get("title") or "").strip()
         if not ext_id or not title:
@@ -256,6 +330,24 @@ class VintedAdapter(BasePlatformAdapter):
         user = item.get("user") or {}
         seller_login = str(user.get("login") or "").strip()
 
+        raw_country = (
+            item.get("country_iso_code")
+            or item.get("country_code")
+            or user.get("country_iso_code")
+            or user.get("country_code")
+            or user.get("country_title")
+            or item.get("country_title")
+        )
+        raw_city = str(user.get("city") or item.get("city") or "").strip() or None
+
+        loc_label, resolved_code, is_foreign, _ = classify_vinted_origin(
+            title=title,
+            description_short=brand or None,
+            country_code=str(raw_country) if raw_country else None,
+            city=raw_city,
+            allowed_countries=allowed_countries,
+        )
+
         desc_parts = []
         if brand:
             desc_parts.append(f"Marke: {brand}")
@@ -279,11 +371,13 @@ class VintedAdapter(BasePlatformAdapter):
             price=price_val,
             currency=currency,
             description_short=description_short,
-            location="Vinted Versand (AT/EU)",
+            location=loc_label,
             condition=status_str,
             shipping_available=True,
             url=url,
             image_url=image_url,
+            country_code=resolved_code,
+            is_foreign=is_foreign,
             is_auction=False,
         )
 

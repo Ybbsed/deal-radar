@@ -17,8 +17,6 @@ def compute_effective_price(
     """
     Berechnet den realen Endpreis bei Insolvenz-/Liquidierungsauktionen:
       Endpreis = Gebot * (1 + Aufgeld%) * (1 + USt%)
-    Beispiel Aurena (18% Aufgeld + 20% USt auf Gebot & Aufgeld): 100 EUR -> 141.60 EUR.
-    Beispiel Justiz/Zoll (0% / 0%): 100 EUR -> 100.00 EUR.
     """
     prem = max(0.0, float(buyer_premium_pct or 0.0))
     vat = max(0.0, float(vat_pct or 0.0))
@@ -38,6 +36,9 @@ class RawListing:
     condition: str | None = None
     shipping_available: bool = False
     image_url: str | None = None
+    # Herkunft / Auslands-Routing (z. B. fuer Vinted FR/IT vs. AT)
+    country_code: str | None = None
+    is_foreign: bool = False
     # Auktions- & Liquidierungsfelder
     is_auction: bool = False
     ends_at: datetime | None = None
@@ -66,11 +67,9 @@ class BasePlatformAdapter(ABC):
         is_baseline: bool = False,
         scan_tick: int = 0,
     ) -> ScanResult:
-        """Stufe 1: Ruft Inserate aus der Listenansicht ab."""
         raise NotImplementedError
 
     def fetch_detail(self, listing: RawListing) -> RawListing:
-        """Stufe 2 (Detail-Cache): Optionaler Detail-Abruf nur fuer neue/geaenderte Inserate."""
         return listing
 
 
@@ -79,5 +78,4 @@ class BaseReferenceAdapter(ABC):
 
     @abstractmethod
     def fetch_reference_price(self, url: str) -> float | None:
-        """Laedt einen externen Neupreis-Referenzwert (z. B. Geizhals.at)."""
         raise NotImplementedError
