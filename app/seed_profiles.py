@@ -40,8 +40,14 @@ AUCTION_EXCLUDES: list[str] = [
     "schrott", "defekt", "bastler", "ersatzteil", "leer", "leerkarton", "ohne inhalt",
 ]
 
+JAPAN_BASE_EXCLUDES: list[str] = [
+    "ジャンク", "部品取り", "動作未確認", "通電不可", "起動不可", "破損", "液晶割れ",
+    "箱のみ", "空箱", "説明書のみ", "バッテリー", "保護フィルム", "ガラスフィルム",
+    "シリコンカバー", "互換品", "社外品", "修理",
+]
+
 BASE_PROFILES = [
-    # --- POKEMON ---
+    # --- POKEMON (AT/EU) ---
     {
         "name": "Pokémon Spiele, Konsolen & Technik",
         "category": "pokemon_tech",
@@ -66,7 +72,7 @@ BASE_PROFILES = [
         "max_price": 120.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_POKEMON",
     },
-    # --- GAMING ---
+    # --- GAMING (AT/EU) ---
     {
         "name": "Nintendo DS / 3DS Spiele (< 10€)",
         "category": "gaming",
@@ -222,7 +228,7 @@ BASE_PROFILES = [
         "max_price": 100.0,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_BLURAY",
     },
-    # --- AUKTIONEN & LIQUIDIERUNGEN ---
+    # --- AUKTIONEN & LIQUIDIERUNGEN (AT/DE) ---
     {
         "name": "Aurena Liquidierungen: IT, Mini-PCs & Elektronik",
         "category": "auctions",
@@ -288,6 +294,105 @@ BASE_PROFILES = [
         "max_price": 500.0,
         "scan_interval_min": 30,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_AUCTIONS",
+    },
+    # ==========================================================================
+    # --- JAPAN IMPORT (ZenMarket: Yahoo! Auctions + Mercari + Yahoo Flea) ---
+    # ==========================================================================
+    {
+        "name": "JP Consoles: 3DS / 2DS Familie (inkl. New 3DS LL & 2DS LL)",
+        "category": "japan_consoles",
+        "platforms": ["zenmarket"],
+        "keywords": (
+            "New 3DS LL 本体,New 2DS LL 本体,New ニンテンドー3DS 本体,"
+            "ニンテンドー3DS LL 本体,ニンテンドー2DS 本体,ニンテンドー3DS 本体"
+        ),
+        "exclude_keywords": JAPAN_BASE_EXCLUDES,
+        "min_price": 20.0,
+        "max_price": 240.0,
+        "scan_interval_min": 20,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_JAPAN_CONSOLES",
+    },
+    {
+        "name": "JP Consoles: DS / GBA / Micro & GameCube",
+        "category": "japan_consoles",
+        "platforms": ["zenmarket"],
+        "keywords": (
+            "ゲームキューブ 本体,ゲームボーイアドバンスSP 本体,ゲームボーイミクロ 本体,"
+            "ニンテンドーDS Lite 本体,ニンテンドーDSi LL 本体,ゲームボーイカラー 本体"
+        ),
+        "exclude_keywords": JAPAN_BASE_EXCLUDES,
+        "min_price": 15.0,
+        "max_price": 220.0,
+        "scan_interval_min": 25,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_JAPAN_CONSOLES",
+    },
+    {
+        "name": "JP Consoles: PS Vita (PCH-1000 / PCH-2000)",
+        "category": "japan_consoles",
+        "platforms": ["zenmarket"],
+        "keywords": "PS Vita PCH-2000 本体,PS Vita PCH-1000 本体,PSVita 本体 美品",
+        "exclude_keywords": JAPAN_BASE_EXCLUDES,
+        "min_price": 30.0,
+        "max_price": 200.0,
+        "scan_interval_min": 25,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_JAPAN_CONSOLES",
+    },
+    {
+        "name": "JP Games: 3DS / DS / GBA / GameCube & Vita Sammler-Spiele",
+        "category": "japan_games",
+        "platforms": ["zenmarket"],
+        "keywords": (
+            "ポケモン 3DS ソフト まとめ,ゲームキューブ ソフト まとめ,ゲームボーイアドバンス ソフト 箱説,"
+            "ゼルダ 3DS ソフト,ファイアーエムブレム 3DS 限定,PS Vita ソフト 限定版"
+        ),
+        "exclude_keywords": JAPAN_BASE_EXCLUDES,
+        "min_price": 10.0,
+        "max_price": 160.0,
+        "scan_interval_min": 30,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_JAPAN_GAMES",
+    },
+    {
+        "name": "JP Tech: GameCube Controller, WaveBird, GB Player & Vita Zubehör",
+        "category": "japan_tech",
+        "platforms": ["zenmarket"],
+        "keywords": (
+            "ウェーブバード ゲームキューブ,ゲームボーイプレーヤー スタートアップディスク,"
+            "ゲームキューブ コントローラー オレンジ,ゲームキューブ コントローラー エメラルド,"
+            "PS Vita メモリーカード 64GB,New 3DS 充電台 純正"
+        ),
+        "exclude_keywords": JAPAN_BASE_EXCLUDES,
+        "min_price": 10.0,
+        "max_price": 160.0,
+        "scan_interval_min": 30,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_JAPAN_TECH",
+    },
+    {
+        "name": "JP Club Nintendo Exclusives (クラブニンテンドー)",
+        "category": "japan_club_nintendo",
+        "platforms": ["zenmarket"],
+        "keywords": (
+            "クラブニンテンドー ゲームキューブ コントローラー,クラブニンテンドー ゲームウォッチ,"
+            "クラブニンテンドー 3DS,クラブニンテンドー 非売品,クラブニンテンドー サウンドトラック"
+        ),
+        "exclude_keywords": JAPAN_BASE_EXCLUDES,
+        "min_price": 10.0,
+        "max_price": 240.0,
+        "scan_interval_min": 25,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_JAPAN_CLUB_NINTENDO",
+    },
+    {
+        "name": "JP Exclusives: Limited Editions (3DS/2DS, GBA, GameCube & Vita)",
+        "category": "japan_exclusives",
+        "platforms": ["zenmarket"],
+        "keywords": (
+            "New 3DS LL 限定,New 2DS LL 限定,ポケモンセンター 限定 3DS,ゼルダ 3DS LL,"
+            "ゲームキューブ オレンジ 本体,ゲームキューブ シンフォニック,PS Vita 限定版 本体,パナソニック Q"
+        ),
+        "exclude_keywords": JAPAN_BASE_EXCLUDES,
+        "min_price": 25.0,
+        "max_price": 320.0,
+        "scan_interval_min": 20,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_JAPAN_EXCLUSIVES",
     },
 ]
 

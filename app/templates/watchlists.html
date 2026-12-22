@@ -35,7 +35,6 @@
   </div>
 {% endif %}
 
-<!-- Collapsible "Neues Suchprofil" panel -->
 <section id="new-profile-panel" class="hidden surface rounded-lg p-5 mb-6">
   <div class="flex items-center justify-between mb-4">
     <h2 class="text-[14px] font-semibold text-main">Neues Suchprofil anlegen</h2>
@@ -45,7 +44,7 @@
   <form method="post" action="/watchlists/create" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12px]">
     <div class="sm:col-span-2">
       <label class="block text-[11px] text-mut mb-1">Name</label>
-      <input name="name" required placeholder="z. B. Aurena IT-Posten NÖ" class="field w-full h-8 rounded-md px-2.5" />
+      <input name="name" required placeholder="z. B. JP Special Editions 3DS" class="field w-full h-8 rounded-md px-2.5" />
     </div>
     <div>
       <label class="block text-[11px] text-mut mb-1">Kategorie</label>
@@ -58,6 +57,11 @@
         <option value="books">books</option>
         <option value="bluray">bluray</option>
         <option value="auctions">auctions</option>
+        <option value="japan_consoles">japan_consoles</option>
+        <option value="japan_games">japan_games</option>
+        <option value="japan_tech">japan_tech</option>
+        <option value="japan_club_nintendo">japan_club_nintendo</option>
+        <option value="japan_exclusives">japan_exclusives</option>
         <option value="sonstiges">sonstiges</option>
       </select>
     </div>
@@ -66,6 +70,7 @@
       <select name="platform" class="field w-full h-8 rounded-md px-2.5">
         <option value="willhaben">willhaben</option>
         <option value="vinted">vinted</option>
+        <option value="zenmarket">zenmarket (Japan)</option>
         <option value="aurena">aurena</option>
         <option value="karner_dechow">karner_dechow</option>
         <option value="dorotheum">dorotheum</option>
@@ -76,7 +81,7 @@
     </div>
     <div class="sm:col-span-2">
       <label class="block text-[11px] text-mut mb-1">Keywords (kommagetrennt)</label>
-      <input name="keywords" placeholder="optiplex, thinkpad, konvolut" class="field w-full h-8 rounded-md px-2.5" />
+      <input name="keywords" placeholder="New 3DS LL 限定, クラブニンテンドー" class="field w-full h-8 rounded-md px-2.5" />
     </div>
     <div class="sm:col-span-2">
       <label class="block text-[11px] text-mut mb-1">Optionale Kategorie- / Auktions-URL</label>
@@ -88,7 +93,7 @@
     </div>
     <div>
       <label class="block text-[11px] text-mut mb-1">Discord Env-Key</label>
-      <input name="discord_webhook_env_key" placeholder="DISCORD_WEBHOOK_GAMING" class="field num w-full h-8 rounded-md px-2.5" />
+      <input name="discord_webhook_env_key" placeholder="DISCORD_WEBHOOK_JAPAN_CONSOLES" class="field num w-full h-8 rounded-md px-2.5" />
     </div>
     <div class="grid grid-cols-3 gap-2">
       <div>
@@ -101,7 +106,7 @@
       </div>
       <div>
         <label class="block text-[11px] text-mut mb-1">Min.</label>
-        <input name="scan_interval_min" type="number" min="5" value="15" class="field num w-full h-8 rounded-md px-2" />
+        <input name="scan_interval_min" type="number" min="5" value="20" class="field num w-full h-8 rounded-md px-2" />
       </div>
     </div>
     <div class="sm:col-span-2 lg:col-span-4 flex justify-end pt-1">
@@ -110,7 +115,6 @@
   </form>
 </section>
 
-<!-- Watchlists table/list -->
 <section class="surface rounded-lg overflow-hidden mb-6">
   <div class="px-4 py-3 border-b hairline flex items-center justify-between">
     <h2 class="text-[13px] font-semibold text-main">Suchprofile ({{ profiles|length }})</h2>
@@ -125,8 +129,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full shrink-0" style="background-color: {{ 'var(--ok)' if p.is_active else 'var(--text-muted)' }};"
-                    title="{{ 'Aktiv' if p.is_active else 'Pausiert' }}"></span>
+              <span class="w-2 h-2 rounded-full shrink-0" style="background-color: {{ 'var(--ok)' if p.is_active else 'var(--text-muted)' }};"></span>
               <span class="text-[13px] font-medium text-main truncate">{{ p.name }}</span>
               <span class="px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider text-sec border hairline">{{ p.platform }}</span>
             </div>
@@ -159,7 +162,6 @@
           </div>
         </div>
 
-        <!-- Optional direct query URL -->
         <form method="post" action="/watchlists/{{ p.id }}/update_url" class="flex items-center gap-2">
           <input name="query_url" value="{{ p.query_url or '' }}"
                  placeholder="Optionale direkte Kategorie- oder Auktions-URL..."
@@ -173,7 +175,6 @@
   </div>
 </section>
 
-<!-- Scan Logs -->
 <section class="surface rounded-lg overflow-hidden">
   <div class="px-4 py-3 border-b hairline flex items-center justify-between">
     <h2 class="text-[13px] font-semibold text-main">Letzte Scan-Logs</h2>

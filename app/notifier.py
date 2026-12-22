@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from app.adapters.zenmarket_adapter import parse_japan_listing_meta
 from app.config import get_settings
 from app.models import Listing, SearchProfile
 from app.scoring import ScoreResult
@@ -34,7 +35,7 @@ def _format_remaining(ends_at: datetime | None) -> str:
 
 class DiscordNotifier:
     """
-    Sendet Deal-, Price-Drop-, Auktions- und Gemini-kuratierte SUPER-HOT-Alerts an Discord-Webhooks.
+    Sendet Deal-, Price-Drop-, Auktions-, Japan-Import- und Gemini-kuratierte SUPER-HOT-Alerts an Discord.
     """
 
     def __init__(self, timeout_sec: float = 10.0, max_retries: int = 3):
@@ -57,6 +58,99 @@ class DiscordNotifier:
             return fallback_val.strip(), fallback_key
 
         return None, profile.discord_webhook_env_key or fallback_key
+
+    def notify_japan_deal(
+        self,
+        profile: SearchProfile,
+        listing: Listing,
+        score_info: ScoreResult,
+        *,
+        ai_note: str | None = None,
+        translated_title: str | None = None,
+        is_super_hot: bool = False,
+        super_hot_pitch: str | None = None,
+    ) -> str | None:
+        meta = parse_japan_listing_meta(listing)
+        cost = meta["cost"]
+        de_title = translated_title or meta["de_title"]
+        display_title = f"{de_title} — {listing.title}" if de_title else listing.title
+
+        color = 0xEA580C if profile.category in ("japan_exclusives", "japan_club_nintendo") else 0x0EA5E9
+        prefix = "🇯🇵 JAPAN IMPORT"
+        if profile.category == "japan_club_nintendo":
+            prefix = "🇯🇵 CLUB NINTENDO"
+        elif profile.category == "japan_exclusives":
+            prefix = "🇯🇵 JAPAN EXCLUSIVE"
+
+        fields = [
+            {
+                "name": "Japan-Preis",
+                "value": f"**¥{cost.price_jpy:,}**\n(≈ {cost.price_eur:.2f} €)",
+                "inline": True,
+            },
+            {
+                "name": "5er-Sammelpaket (AT)",
+                "value": f"**≈ {cost.bundle_total_eur:.0f} €**\n(inkl. Fee, Versand & 20% EUSt)",
+                "inline": True,
+            },
+            {
+                "name": "Einzeln nach AT",
+                "value": f"≈ {cost.single_total_eur:.0f} €\n(ohne IOSS: ~{cost.single_no_ioss_eur:.0f} €)",
+                "inline": True,
+            },
+            {
+                "name": "Marktplatz",
+                "value": f"{meta['marketplace']} via ZenMarket",
+                "inline": True,
+            },
+            {
+                "name": "System & Region",
+                "value": f"{meta['system']} · {meta['region']}",
+                "inline": True,
+            },
+            {
+                "name": "Score / Status",
+                "value": (
+                    f"Score **{listing.deal_score}/100**"
+                    + (f" · Endet {_format_remaining(listing.ends_at)}" if listing.ends_at else "")
+                    + (f" ({listing.bid_count} Gebote)" if listing.bid_count is not None else "")
+                ),
+                "inline": True,
+            },
+        ]
+        if ai_note:
+            fields.append({"name": "KI-Check", "value": ai_note[:220], "inline": False})
+
+        embed: dict[str, Any] = {
+            "title": f"{prefix}: {display_title[:175]}",
+            "url": listing.url,
+            "color": color,
+            "fields": fields,
+            "footer": {"text": f"Deal-Radar Japan (ZenMarket 500¥ Fix) | {profile.name}"},
+        }
+        if meta["clean_desc"]:
+            embed["description"] = meta["clean_desc"][:240]
+        if listing.image_url:
+            embed["thumbnail"] = {"url": listing.image_url}
+
+        sent_urls: set[str] = set()
+        cat_url, channel_label = self.resolve_profile_webhook(profile)
+        msg_id = self._dispatch(cat_url, channel_label, embed)
+        if cat_url:
+            sent_urls.add(cat_url)
+
+        if is_super_hot:
+            self._send_super_hot(
+                profile=profile,
+                listing=listing,
+                score_info=score_info,
+                pitch=super_hot_pitch or ai_note,
+                sent_urls=sent_urls,
+                japan_meta=meta,
+                translated_title=de_title,
+            )
+
+        return msg_id or "japan_alert_sent"
 
     def notify_new_deal(
         self,
@@ -176,22 +270,34 @@ class DiscordNotifier:
         score_info: ScoreResult,
         pitch: str | None,
         sent_urls: set[str],
+        japan_meta: dict[str, Any] | None = None,
+        translated_title: str | None = None,
     ) -> str | None:
         hot_url = self.settings.discord_webhook_super_hot
         if hot_url and hot_url in sent_urls:
             return None
 
-        if listing.is_auction:
+        if japan_meta is not None:
+            cost = japan_meta["cost"]
+            price_line = f"**≈ {cost.bundle_total_eur:.0f} € im 5er-Paket** (JP: ¥{cost.price_jpy:,} / {cost.price_eur:.0f} €)"
+            title_prefix = "🚨 GEMINI SUPER-HOT JAPAN"
+            disp_title = translated_title or listing.title
+            plat_line = f"{japan_meta['marketplace']} (ZenMarket)"
+        elif listing.is_auction:
             eff = listing.effective_price if listing.effective_price is not None else listing.price
             price_line = f"**≈ {eff:.2f} €** (Gebot: {listing.price:.2f} € · Restzeit: {_format_remaining(listing.ends_at)})"
             title_prefix = "🚨 GEMINI SUPER-HOT AUKTION"
+            disp_title = listing.title
+            plat_line = f"{listing.platform.title()} · {listing.location or 'AT'}"
         else:
             price_line = f"**{listing.price:.2f} {listing.currency}**"
             title_prefix = "🚨 GEMINI SUPER-HOT DEAL"
+            disp_title = listing.title
+            plat_line = f"{listing.platform.title()} · {listing.location or 'AT'}"
 
         fields = [
             {"name": "Preis", "value": price_line, "inline": True},
-            {"name": "Plattform & Ort", "value": f"{listing.platform.title()} · {listing.location or 'AT'}", "inline": True},
+            {"name": "Plattform & Ort", "value": plat_line, "inline": True},
             {"name": "Deal-Score", "value": f"**{listing.deal_score} / 100**", "inline": True},
             {
                 "name": "💎 Warum Gemini diesen Deal kuratiert hat",
@@ -201,9 +307,9 @@ class DiscordNotifier:
         ]
 
         embed: dict[str, Any] = {
-            "title": f"{title_prefix}: {listing.title[:165]}",
+            "title": f"{title_prefix}: {disp_title[:165]}",
             "url": listing.url,
-            "color": 0xDC2626,  # Knalliges Alarm-Rot fuer sofortige Sichtbarkeit
+            "color": 0xDC2626,
             "fields": fields,
             "footer": {"text": f"GEMINI CURATED SUPER-HOT | {profile.name} ({profile.category})"},
         }

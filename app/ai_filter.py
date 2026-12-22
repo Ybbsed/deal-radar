@@ -57,6 +57,36 @@ CATEGORY_RULES: dict[str, str] = {
         "Gesucht: Interessante Liquidierungs-/Insolvenz-/Behörden-Lose (IT, Mini-PCs, Laptops, Gaming, Werkzeug, Restposten-Konvolute) mit echtem Wert oder Flipping-Potenzial bezogen auf den Effektivpreis. "
         "ABLEHNEN: Offensichtlicher Schrott, Defektware, leere Kartons/Paletten, wertloser Kleinmüll."
     ),
+    # --- JAPAN (ZenMarket) ---
+    "japan_consoles": (
+        "Gesucht (JAPAN IMPORT): NUR funktionierende Nintendo Handhelds VOR der Switch "
+        "(3DS, 3DS LL/XL, New 3DS, New 3DS LL/XL, 2DS, New 2DS LL/XL, DS, DS Lite, DSi/LL, GB/GBC/GBA/GBA SP/GameBoy Micro), "
+        "Nintendo GameCube Konsolen ODER PS Vita (PCH-1000/2000). "
+        "ABLEHNEN: Nintendo Switch, PS1/2/3/4/5, Xbox, Wii/Wii U, Junk/Defekt (ジャンク/動作未確認/通電不可/液晶割れ/ヒンジ割れ), "
+        "stark vergilbte Displays (液晶黄ばみ stark), leere Kartons (箱のみ/空箱), Ersatzteile, Akkus, Kabel, Schutzfolien, Hüllen."
+    ),
+    "japan_games": (
+        "Gesucht (JAPAN IMPORT): Interessante japanische Retro-Spiele, Boxed/OVP-Editionen, Sammler-Sets oder Spiele-Konvolute "
+        "für 3DS/DS, GBA/GB, GameCube oder PS Vita (z. B. Pokémon JP, Zelda, Fire Emblem, Mother, Kirby, Mario, Persona, Dragon Quest). "
+        "ABLEHNEN: Leere Hüllen/Anleitungen ohne Spiel (箱のみ/説明書のみ), Repros/Fakes, wertlose 100-Yen-Massenware (Sport/Pachinko/Gehirnjogging), Switch/PS4/PS5."
+    ),
+    "japan_tech": (
+        "Gesucht (JAPAN IMPORT): Hochwertiges Original-Zubehör für Nintendo Handhelds (vor Switch), GameCube oder PS Vita: "
+        "GameCube Original-Controller (Spice Orange, Emerald Blue, WaveBird), Game Boy Player inkl. Start-Disc, "
+        "PS Vita Original-Speicherkarten (32GB/64GB) & Docks/Cradles, originale Nintendo-Ladeschalen. "
+        "ABLEHNEN: Billige Drittanbieter-Klone (互換品/社外品), generische USB-Kabel, Batterien, Schutzfolien, Silikonhüllen, Defektware."
+    ),
+    "japan_club_nintendo": (
+        "Gesucht (JAPAN IMPORT): Echte, seltene 'Club Nintendo Japan' (クラブニンテンドー) Prämien & Exclusives: "
+        "Mario/Luigi/Wario GameCube-Controller, Game & Watch Replicas, 3DS/DS Card Cases, Soundtracks, Figuren, Hanafuda, Taschen, Sonder-Zubehör. "
+        "ABLEHNEN: Beschädigter Schrott, leere Verpackungen, normale Nicht-Club-Nintendo-Artikel."
+    ),
+    "japan_exclusives": (
+        "Gesucht (JAPAN IMPORT): Echte Limited Editions, Special Editions & Japan-Exclusives für 3DS/2DS/New 3DS LL, DS/GBA, GameCube & PS Vita "
+        "(z. B. Pokémon Center Editionen, Zelda Hylian Shield / Majora's Mask / Hyrule Edition, Fire Emblem, Monster Hunter, Persona, "
+        "Spice Orange / Symphonic Green / Hanshin Tigers / Panasonic Q GameCube, Sonderfarben PS Vita). "
+        "ABLEHNEN: Normale Standard-Farben ohne Seltenheitswert, Switch/PS4/PS5, Junk/Defekt, leere OVP, Custom-Reshells/Fakes, komplett überteuerte Mondpreise."
+    ),
 }
 
 
@@ -66,6 +96,7 @@ class AIDecision:
     reason: str | None = None
     super_hot: bool = False
     super_hot_pitch: str | None = None
+    translated_title: str | None = None
 
 
 def _extract_json_payload(raw_text: str) -> Any:
@@ -78,13 +109,14 @@ def _extract_json_payload(raw_text: str) -> Any:
 
 class AIGatekeeper:
     """
-    Zweistufiger KI-Tuersteher & ULTRA-STRENGER SUPER-HOT Kurator kurz vor Discord:
+    Zweistufiger KI-Tuersteher, Japan-Uebersetzer & ULTRA-STRENGER SUPER-HOT Kurator:
     - Normale AT-Inserate: Fail-Open fuer `keep`, Fail-Closed fuer `super_hot`.
-    - Auslands-Vinted (`is_foreign=True`, z. B. Frankreich/Italien): STRIKT Fail-Closed!
-      Kommt NUR durch, wenn Gemini das Inserat explizit als `super_hot` ODER starke Auslands-Empfehlung freigibt.
+    - Auslands-Vinted (`is_foreign=True`): STRIKT Fail-Closed!
+    - Japan (`japan_*`): Uebersetzt Titel/Zustand ins Deutsche, prueft japanische Fallen (Junk/Yellowing/OVP)
+      und bewertet `super_hot` strikt anhand des realen AT-Sammelpaket-Endpreises (`effective_price_eur`).
     """
 
-    def __init__(self, timeout_sec: float = 20.0, max_batch_size: int = 15):
+    def __init__(self, timeout_sec: float = 22.0, max_batch_size: int = 12):
         self.settings = get_settings()
         self.timeout_sec = timeout_sec
         self.max_batch_size = max_batch_size
@@ -104,7 +136,6 @@ class AIGatekeeper:
         if not candidates:
             return {}
 
-        # Fail-Open fuer normale lokale Deals, aber STRIKT Fail-Closed fuer Auslands-Vinted & super_hot!
         decisions: dict[str, AIDecision] = {}
         for c in candidates:
             cid = str(c["id"])
@@ -131,27 +162,31 @@ class AIGatekeeper:
         return decisions
 
     def _build_prompt(self, profile_name: str, category: str, chunk: list[dict[str, Any]]) -> str:
+        cat_lower = (category or "").lower()
         cat_rule = CATEGORY_RULES.get(
-            (category or "").lower(),
+            cat_lower,
             "Behalte nur wirklich passende, preislich attraktive Angebote ohne offensichtlichen Spam oder Lockpreise.",
         )
         has_foreign = any(bool(c.get("is_foreign")) for c in chunk)
+        is_japan = cat_lower.startswith("japan_") or any(bool(c.get("is_japan")) for c in chunk)
 
         compact_items = []
         for c in chunk:
-            item = {
+            item: dict[str, Any] = {
                 "id": str(c["id"]),
                 "platform": c.get("platform"),
-                "title": str(c.get("title") or "")[:180],
+                "title": str(c.get("title") or "")[:200],
                 "price_eur": c.get("price"),
                 "deal_score": c.get("score"),
-                "desc": str(c.get("description") or "")[:240],
+                "desc": str(c.get("description") or "")[:260],
             }
             if c.get("effective_price") is not None:
                 item["effective_price_eur"] = c.get("effective_price")
             if c.get("is_foreign"):
                 item["foreign_vinted"] = True
                 item["origin"] = c.get("location") or c.get("country_code") or "Ausland"
+            if is_japan and c.get("location"):
+                item["jp_source"] = c.get("location")
             compact_items.append(item)
 
         foreign_block = ""
@@ -159,38 +194,48 @@ class AIGatekeeper:
             foreign_block = (
                 "\n=== STRENGE AUSLANDS-VINTED REGEL (`foreign_vinted: true`) ===\n"
                 "Der Nutzer wohnt in OESTERREICH und moechte KEINEN Frankreich-/Italien-Spam im Feed!\n"
-                "Bei JEDEM Inserat mit `foreign_vinted: true` gilt eine extrem hohe Huerde:\n"
-                "- Setze `keep: false` fuer ALLE normalen, durchschnittlichen oder mittelmaessigen Angebote aus dem Ausland (90-95% muessen abgelehnt werden!).\n"
-                "- Setze `keep: false` fuer fremdsprachige Buecher, Manga, Blu-rays oder stark textlastige Spiele in Franzoesisch/Italienisch/Spanisch (z. B. 'Version Française', 'Pokémon Platine', 'Tome 1').\n"
-                "- Setze `keep: true` bei `foreign_vinted: true` AUSSCHLIESSLICH dann, wenn das Angebot entweder `super_hot: true` ist "
-                "ODER eine klare Top-Empfehlung, die sich trotz Auslands-Versand nach Oesterreich wirklich lohnt "
-                "(z. B. sprachneutrale Konsole/Handheld/Controller/Limited Edition/grosses Bundle deutlich ~35-50%+ unter AT-Marktpreis).\n"
-                "- Wenn du ein `foreign_vinted: true` Inserat mit `keep: true` empfiehlst, erwaehne in `reason` kurz den Grund + Herkunft.\n"
+                "- Setze `keep: false` fuer ALLE normalen, durchschnittlichen oder mittelmaessigen Angebote aus dem Ausland (90-95% ablehnen!).\n"
+                "- Setze `keep: false` fuer fremdsprachige Buecher, Manga, Blu-rays oder textlastige Spiele in FR/IT/ES.\n"
+                "- Setze `keep: true` NUR bei `super_hot: true` ODER echter Top-Empfehlung deutlich ~35-50%+ unter AT-Marktpreis.\n"
             )
 
+        japan_block = ""
+        if is_japan:
+            japan_block = (
+                "\n=== JAPAN-IMPORT SPEZIALREGELN (ZenMarket -> Oesterreich) ===\n"
+                "1) `price_eur` ist der rohe Japan-Preis; `effective_price_eur` ist der ehrliche Endpreis in Oesterreich im 5er-Sammelpaket "
+                "(inkl. ZenMarket 500 JPY Fee, Versandanteil, 20% EUSt & EU-Zoll). Bewerte Preis-Leistung und `super_hot` IMMER anhand von `effective_price_eur` vs. EU-Sammlerwert!\n"
+                "2) Fallen-Check: Lehne (`keep: false`) sofort ab bei: Junk/ungetestet (ジャンク/動作未確認), defekt/Risse (破損/ヒンジ割れ/液晶割れ), "
+                "stark vergilbtem Screen (画面黄ばみ/液晶ヤケ stark), leere OVP (箱のみ/空箱), Fake/Reshell, falsche Konsole (Switch/PS2-5/Xbox/Wii), "
+                "oder voellig ueberteuerten Mondpreisen (z. B. 500+ € fuer einen normalen 2DS/3DS).\n"
+                "3) Uebersetzung: Fuer JEDES Inserat mit `keep: true` schreibe in `translated_title` eine glasklare, knappe DEUTSCHE Uebersetzung "
+                "(max. 90 Zeichen, z. B. 'New 3DS LL Metallic Black (geprüft, sehr guter Zustand)' oder 'Club Nintendo Mario GameCube Controller OVP').\n"
+                "4) `super_hot: true` bei Japan NUR fuer echte Sammler-Goldstuecke / Limited Editions / Club Nintendo Raritaeten, die selbst inkl. "
+                "Import (`effective_price_eur`) noch ~40-50%+ unter dem EU-Marktpreis liegen!\n"
+            )
+
+        json_schema = (
+            '[{"id": "<id>", "keep": true, "super_hot": false, "translated_title": "Kurzer deutscher Titel oder null", '
+            '"reason": "Kurzer 1-Zeiler (max 12 Woerter)", "super_hot_pitch": null}]'
+            if is_japan
+            else '[{"id": "<id>", "keep": true, "super_hot": false, "reason": "Kurzer 1-Zeiler (max 12 Woerter)", "super_hot_pitch": null}]'
+        )
+
         return (
-            "Du bist der strenge Deal-Filter UND Chef-Kurator fuer ein oesterreichisches Schnaeppchen- & Flipping-Radar.\n"
+            "Du bist der strenge Deal-Filter UND Chef-Kurator fuer ein oesterreichisches Schnaeppchen- & Sammler-Radar.\n"
             f"Suchprofil: {profile_name} (Kategorie: {category})\n"
             f"Kategorie-Regeln: {cat_rule}\n\n"
             "=== REGELN FUER `keep` ===\n"
-            "Setze `keep: false` bei:\n"
-            "- Tausch- oder Suchanzeigen ('Suche...', 'Tausche...')\n"
-            "- Lockpreisen / Platzhaltern ('ab 1 €', 'pro Stück', 'Preis auf Anfrage', 'Preisliste', 'macht Angebote')\n"
-            "- Leeren Verpackungen / nur OVP / Bastler / Defekt / gewerblicher Reparatur-Werbung\n"
-            "- Offensichtlich fachfremdem Beifang oder verbotenen Artikeln laut Kategorie-Regeln.\n"
-            f"{foreign_block}\n"
+            "Setze `keep: false` bei Tausch-/Suchanzeigen, Lockpreisen ('ab 1 €', 'pro Stück'), leeren Verpackungen/OVP, "
+            "Bastler/Defekt, gewerblicher Reparatur-Werbung oder fachfremdem Beifang laut Kategorie-Regeln.\n"
+            f"{foreign_block}{japan_block}\n"
             "=== ULTRA-STRENGE REGELN FUER `super_hot` (EXTREM SELTEN!) ===\n"
-            "Der Kanal #super-hot ist fuer den Nutzer ein VIP-Sofort-Alarm. 95% bis 99% aller gueltigen Deals muessen `super_hot: false` bekommen!\n"
-            "Ein normal guter oder fairer Deal (z. B. 10-30% unter Marktpreis) ist NIEMALS `super_hot`!\n"
-            "Setze `super_hot: true` NUR dann, wenn ALLE folgenden Bedingungen gleichzeitig zutreffen:\n"
-            "1) `keep` ist zwingend `true` (100% echt, funktionsfaehig, passend, KEIN Lockpreis, KEIN Defekt/Repro-Verdacht).\n"
-            "2) Der Preis (bei Auktionen der `effective_price_eur`) liegt MASSIV unter dem realen oesterreichischen/europaeischen Gebraucht-Marktwert "
-            "(mindestens ~45-50% Ersparnis ODER ein klarer Sofort-Flip mit >40-50 € sicherem Reingewinn bzw. extremer Sammler-Unterpreisung).\n"
-            "3) Es gibt KEINE Zweifel am Lieferumfang (unklare 'viele Teile' oder fragwuerdiger Text -> IMMER `super_hot: false`).\n"
-            "4) Ein einzelnes billiges 5-10 € Standard-Spiel oder einzelnes Buch ist fast NIE `super_hot`, ausser es ist eine teure Raritaet (>40 € Marktwert).\n\n"
+            "Der Kanal #super-hot ist ein VIP-Sofort-Alarm. 95% bis 99% aller gueltigen Deals muessen `super_hot: false` bekommen!\n"
+            "Setze `super_hot: true` NUR wenn gleichzeitig: `keep` ist `true`, KEIN Haken/Defekt/Zweifel, UND der Effektivpreis liegt "
+            "MASSIV unter dem realen EU-Marktwert (~45-50%+ Ersparnis oder >45 € sicherer Sammler-/Flipping-Vorteil).\n\n"
             "Antworte AUSSCHLIESSLICH mit einem JSON-Array im exakten Format:\n"
-            '[{"id": "<id>", "keep": true, "super_hot": false, "reason": "Kurzer 1-Zeiler (max 12 Woerter)", "super_hot_pitch": null}]\n'
-            "- Bei `super_hot: true` schreibe in `super_hot_pitch` eine knappe, glasklare Begruendung mit geschaetztem Marktwert vs. Angebotspreis (max 22 Woerter).\n"
+            f"{json_schema}\n"
+            "- Bei `super_hot: true` schreibe in `super_hot_pitch` eine knappe Begruendung mit EU-Marktwert vs. Angebotspreis (max 22 Woerter).\n"
             "- Bei `super_hot: false` setze `super_hot_pitch` auf null.\n\n"
             f"Inserate:\n{json.dumps(compact_items, ensure_ascii=False)}"
         )
@@ -206,7 +251,7 @@ class AIGatekeeper:
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0.1,
-                "maxOutputTokens": 1536,
+                "maxOutputTokens": 2048,
                 "responseMimeType": "application/json",
             },
         }
@@ -238,16 +283,11 @@ class AIGatekeeper:
                         logger.debug("Gemini Modell '%s' nicht gefunden (404), versuche Fallback.", model_name)
                         continue
                     if resp.status_code == 429:
-                        logger.warning(
-                            "Gemini API Rate-Limit (429) erreicht - KI-Gatekeeper pausiert fuer diesen Lauf."
-                        )
+                        logger.warning("Gemini API Rate-Limit (429) erreicht - KI-Gatekeeper pausiert fuer diesen Lauf.")
                         self._disabled_for_run = True
                         return {}
                     if resp.status_code in (401, 403):
-                        logger.error(
-                            "Gemini API-Key ungueltig/abgelehnt (HTTP %s) - KI-Gatekeeper deaktiviert.",
-                            resp.status_code,
-                        )
+                        logger.error("Gemini API-Key ungueltig/abgelehnt (HTTP %s) - KI-Gatekeeper deaktiviert.", resp.status_code)
                         self._disabled_for_run = True
                         return {}
 
@@ -286,9 +326,16 @@ class AIGatekeeper:
                 is_hot = bool(keep and entry.get("super_hot", False))
                 reason = str(entry.get("reason") or "").strip()[:140] or None
                 pitch = str(entry.get("super_hot_pitch") or "").strip()[:220] or None
+                tr_title = str(entry.get("translated_title") or "").strip()[:120] or None
                 if not is_hot:
                     pitch = None
-                out[eid] = AIDecision(keep=keep, reason=reason, super_hot=is_hot, super_hot_pitch=pitch)
+                out[eid] = AIDecision(
+                    keep=keep,
+                    reason=reason,
+                    super_hot=is_hot,
+                    super_hot_pitch=pitch,
+                    translated_title=tr_title,
+                )
                 if keep:
                     kept_n += 1
                     if is_hot:

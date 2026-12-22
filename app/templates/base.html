@@ -116,29 +116,22 @@
     }
     .field::placeholder { color: var(--text-muted); }
 
-    .card-hover {
-      transition: border-color 140ms ease, transform 140ms ease;
-    }
+    .card-hover { transition: border-color 140ms ease, transform 140ms ease; }
     .card-hover:hover { border-color: var(--border-strong); }
 
     .num { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
 
-    /* Subtle scrollbar for horizontal category strip */
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-
-    /* HTMX subtle loading feedback */
     .htmx-request { opacity: 0.6; pointer-events: none; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
 
-  <!-- Slim architectural header -->
   <header class="sticky top-0 z-30 border-b hairline backdrop-blur-md" style="background-color: color-mix(in srgb, var(--bg-canvas) 86%, transparent);">
     <div class="max-w-[1380px] mx-auto px-4 sm:px-6 h-[52px] flex items-center justify-between gap-4">
 
       <div class="flex items-center gap-6 min-w-0">
-        <!-- Minimal geometric wordmark -->
         <a href="/" class="flex items-center gap-2 shrink-0 group">
           <span class="w-5 h-5 rounded-[4px] flex items-center justify-center border hairline" style="background-color: var(--bg-elevated);">
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
@@ -149,12 +142,19 @@
           <span class="text-[13px] font-semibold tracking-tight text-main">Deal-Radar</span>
         </a>
 
-        <!-- Underline navigation (zero glowing pills) -->
         <nav class="flex items-center gap-1 overflow-x-auto no-scrollbar h-[52px]">
           <a href="/"
              class="relative h-full px-2.5 inline-flex items-center text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-main' if active_nav == 'deals' else 'text-sec hover:text-main' }}">
             Deals
             {% if active_nav == 'deals' %}<span class="absolute bottom-0 left-2.5 right-2.5 h-[2px]" style="background-color: var(--text-primary);"></span>{% endif %}
+          </a>
+          <a href="/japan"
+             class="relative h-full px-2.5 inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-main' if active_nav == 'japan' else 'text-sec hover:text-main' }}">
+            Japan
+            {% if nav_japan_count is defined and nav_japan_count > 0 %}
+              <span class="num text-[11px] px-1.5 py-0.2 rounded" style="background-color: var(--bg-elevated); color: var(--text-secondary);">{{ nav_japan_count }}</span>
+            {% endif %}
+            {% if active_nav == 'japan' %}<span class="absolute bottom-0 left-2.5 right-2.5 h-[2px]" style="background-color: var(--text-primary);"></span>{% endif %}
           </a>
           <a href="/auctions"
              class="relative h-full px-2.5 inline-flex items-center gap-1.5 text-[13px] font-medium whitespace-nowrap transition-colors {{ 'text-main' if active_nav == 'auctions' else 'text-sec hover:text-main' }}">
@@ -182,7 +182,6 @@
         </nav>
       </div>
 
-      <!-- Right status indicators + Theme toggle -->
       <div class="flex items-center gap-3 shrink-0">
         <div class="hidden md:flex items-center gap-3 text-[11px] text-mut num">
           <span class="inline-flex items-center gap-1.5" title="Datenbank-Verbindung">

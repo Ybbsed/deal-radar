@@ -7,11 +7,6 @@ from pathlib import Path
 
 WHITELIST_PATH = Path(__file__).resolve().parent / "book_whitelist.json"
 
-# Globale Ausschluss-Regeln fuer ALLE Profile (Wortgrenzen-sicher):
-# 1) Tausch-Angebote (ohne "kein Umtausch" / "Austausch" zu blockieren)
-# 2) Briefmarken, Schwarzdrucke & Sammlermuenzen
-# 3) Gewerbliche Reparatur-/Service-/Ankauf-Werbeanzeigen
-# 4) Schallplatten / Vinyl / Langspielplatten / Musikkassetten
 GLOBAL_EXCLUDE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"(?<!um)(?<!aus)(?<!ein)\b("
@@ -106,6 +101,58 @@ PC_UPGRADE_RE = re.compile(
 )
 
 # ==============================================================================
+# Japan (ZenMarket: Yahoo! Auctions, Mercari & Flea) Fallen- & Fokus-Filter
+# ==============================================================================
+JAPAN_JUNK_RE = re.compile(
+    r"(ジャンク|部品取り|パーツ取り|動作未確認|通電不可|通電未確認|起動不可|不動品|故障|"
+    r"液晶割れ|画面割れ|ヒンジ割れ|破損|訳あり|訳アリ|難あり|難アリ|"
+    r"箱のみ|空箱|空き箱|外箱のみ|内箱のみ|説明書のみ|ケースのみ|ソフトのみなし|"
+    r"修理代行|修理依頼|リペア|"
+    r"リチウム電池|大容量.*バッテリー|交換用バッテリー|互換バッテリー|"
+    r"保護フィルム|ガラスフィルム|液晶フィルム|スキンシール|デコシール|"
+    r"シリコンカバー|クリアカバー|ハードカバー|保護カバー|アルミケース|"
+    r"タッチペンのみ|充電ケーブルのみ|変換アダプタ|互換品|社外品|非純正)",
+    re.IGNORECASE,
+)
+
+# Nicht gesuchte Konsolen fuer japan_consoles & japan_exclusives (Fokus: Nintendo Handhelds vor Switch + GameCube + PS Vita)
+JAPAN_UNWANTED_CONSOLE_RE = re.compile(
+    r"(nintendo\s*switch|ニンテンドースイッチ|スイッチライト|switch\s*lite|switch\s*oled|スイッチ有機|"
+    r"ps5|ps4|ps3|ps2|ps1|playstation\s*[1-5]|プレイステーション[1-5]|プレステ[1-5]|"
+    r"xbox|エックスボックス|wii\s*u|ニンテンドーwii|ファミコン|スーパーファミコン|nintendo\s*64|ニンテンドー64|"
+    r"セガサターン|ドリームキャスト|メガドライブ|pcエンジン)",
+    re.IGNORECASE,
+)
+
+JAPAN_TARGET_HARDWARE_RE = re.compile(
+    r"(3ds|2ds|ニンテンドーds|nintendo\s*ds|ds\s*lite|dsライト|dsi|"
+    r"ゲームボーイ|game\s*boy|gameboy|gba|gbc|ゲームボーイミクロ|ミクロ|"
+    r"ゲームキューブ|game\s*cube|gamecube|パナソニックq|panasonic\s*q|"
+    r"ps\s*vita|psvita|pch-?1000|pch-?2000|pch-?1100|ヴィータ|ビータ)",
+    re.IGNORECASE,
+)
+
+JAPAN_CLUB_NINTENDO_RE = re.compile(
+    r"(クラブニンテンドー|club\s*nintendo|クラニン)",
+    re.IGNORECASE,
+)
+
+JAPAN_EXCLUSIVE_MARKER_RE = re.compile(
+    r"(限定|特別仕様|ポケモンセンター|pokemon\s*center|ハイリア|ゼルダ|ムジュラ|"
+    r"ピカチュウ|イーブイ|リザードン|モンスターハンター|ファイアーエムブレム|"
+    r"ペルソナ|ドラゴンクエスト|どうぶつの森|スマブラ|メトロイド|カービィ|マリオ|"
+    r"オレンジ|スパイス|シンフォニック|テイルズ|阪神|ガンダム|シャア|パナソニックq|panasonic\s*q|"
+    r"ファミコンカラー|20周年|25周年|30周年|メタリック|極美品|未開封|完品|クラブニンテンドー)",
+    re.IGNORECASE,
+)
+
+JAPAN_TECH_MARKER_RE = re.compile(
+    r"(コントローラー|controller|ウェーブバード|wavebird|ゲームボーイプレーヤー|スタートアップディスク|"
+    r"メモリーカード|クレードル|充電台|拡張スライドパッド|アダプタ|周辺機器|d端子|ケーブル|純正)",
+    re.IGNORECASE,
+)
+
+# ==============================================================================
 # Sprach- & Herkunfts-Erkennung fuer Vinted (AT vs. FR / IT / ES / NL / PL)
 # ==============================================================================
 FRENCH_RE = re.compile(
@@ -189,53 +236,21 @@ AUSTRIAN_CITY_RE = re.compile(
 )
 
 COUNTRY_NAME_TO_ISO: dict[str, str] = {
-    "austria": "AT",
-    "österreich": "AT",
-    "oesterreich": "AT",
-    "autriche": "AT",
-    "germany": "DE",
-    "deutschland": "DE",
-    "allemagne": "DE",
-    "france": "FR",
-    "frankreich": "FR",
-    "italy": "IT",
-    "italien": "IT",
-    "italie": "IT",
-    "spain": "ES",
-    "spanien": "ES",
-    "espagne": "ES",
-    "netherlands": "NL",
-    "niederlande": "NL",
-    "pays-bas": "NL",
-    "belgium": "BE",
-    "belgien": "BE",
-    "belgique": "BE",
-    "poland": "PL",
-    "polen": "PL",
-    "pologne": "PL",
-    "portugal": "PT",
-    "luxembourg": "LU",
-    "luxemburg": "LU",
-    "switzerland": "CH",
-    "schweiz": "CH",
-    "czechia": "CZ",
-    "tschechien": "CZ",
-    "slovakia": "SK",
-    "slowakei": "SK",
-    "hungary": "HU",
-    "ungarn": "HU",
-    "lithuania": "LT",
-    "litauen": "LT",
-    "sweden": "SE",
-    "schweden": "SE",
-    "denmark": "DK",
-    "dänemark": "DK",
-    "finland": "FI",
-    "finnland": "FI",
-    "united kingdom": "GB",
-    "großbritannien": "GB",
-    "ireland": "IE",
-    "irland": "IE",
+    "austria": "AT", "österreich": "AT", "oesterreich": "AT", "autriche": "AT",
+    "germany": "DE", "deutschland": "DE", "allemagne": "DE",
+    "france": "FR", "frankreich": "FR",
+    "italy": "IT", "italien": "IT", "italie": "IT",
+    "spain": "ES", "spanien": "ES", "espagne": "ES",
+    "netherlands": "NL", "niederlande": "NL", "pays-bas": "NL",
+    "belgium": "BE", "belgien": "BE", "belgique": "BE",
+    "poland": "PL", "polen": "PL", "pologne": "PL",
+    "portugal": "PT", "luxembourg": "LU", "luxemburg": "LU",
+    "switzerland": "CH", "schweiz": "CH",
+    "czechia": "CZ", "tschechien": "CZ", "slovakia": "SK", "slowakei": "SK",
+    "hungary": "HU", "ungarn": "HU", "lithuania": "LT", "litauen": "LT",
+    "sweden": "SE", "schweden": "SE", "denmark": "DK", "dänemark": "DK",
+    "finland": "FI", "finnland": "FI", "united kingdom": "GB", "großbritannien": "GB",
+    "ireland": "IE", "irland": "IE",
 }
 
 
@@ -255,10 +270,6 @@ def normalize_country_code(raw: str | None) -> str | None:
 
 
 def detect_listing_language(title: str, description_short: str | None = None) -> str:
-    """
-    Erkennt die Sprache eines Inseratstitels/Textes (primaer fuer Vinted AT vs. FR/IT/ES/NL/PL).
-    Gibt 'de', 'fr', 'it', 'es', 'nl', 'pl' oder 'unknown' zurueck.
-    """
     text = f"{title or ''} {description_short or ''}"
     scores = {
         "de": len(GERMAN_RE.findall(text)),
@@ -271,9 +282,6 @@ def detect_listing_language(title: str, description_short: str | None = None) ->
     best_lang = max(scores, key=lambda k: scores[k])
     if scores[best_lang] == 0:
         return "unknown"
-
-    # Bei Gleichstand zwischen Deutsch und einer Fremdsprache gewinnt die Fremdsprache
-    # nur wenn sie echt staerker ist (verhindert Fehlklassifikation bei Lehnwoertern wie "Edition" / "Original").
     if best_lang != "de" and scores["de"] >= scores[best_lang]:
         return "de"
     return best_lang
@@ -287,19 +295,6 @@ def classify_vinted_origin(
     city: str | None = None,
     allowed_countries: tuple[str, ...] = ("AT",),
 ) -> tuple[str, str | None, bool, str]:
-    """
-    Klassifiziert ein Vinted-Inserat in:
-      (location_label, resolved_country_code, is_foreign, detected_lang)
-
-    Logik:
-    1) Wenn API oder Detailseite ein echtes Land liefern (z. B. AT, FR, IT, DE), zaehlt das zu 100%.
-    2) Wenn kein Land im API-Response steckt:
-       - Oesterreichische Stadt im Text -> AT (nicht Ausland)
-       - Franzoesisch/Italienisch/Spanisch/Niederlaendisch/Polnisch -> is_foreign=True!
-       - Eindeutig Deutsch -> Vinted (AT/DACH), is_foreign=False (wird normal zugelassen)
-       - Voellig sprachneutral (z. B. nur "Nintendo 3DS XL") -> is_foreign=True (geht nur ueber
-         Detail-Check oder Gemini-VIP-Filter, damit kein unerkannter Frankreich-Spam durchrutscht!)
-    """
     allowed = {c.upper() for c in (allowed_countries or ("AT",))}
     lang = detect_listing_language(title, description_short)
     code = normalize_country_code(country_code)
@@ -317,7 +312,6 @@ def classify_vinted_origin(
             loc = f"{city}, {code} (Vinted)" if city else f"Vinted ({code})"
         return loc, code, is_foreign, lang
 
-    # Fallback ohne expliziten Country-Code von Vinted
     if AUSTRIAN_CITY_RE.search(f"{title} {description_short or ''}"):
         return "Österreich (Vinted)", "AT", False, "de"
 
@@ -328,7 +322,6 @@ def classify_vinted_origin(
     if lang == "de":
         return "Vinted (AT/DACH)", None, False, "de"
 
-    # Sprachneutral ohne bekanntes Land (haeufig FR/IT auf vinted.at) -> vorsichtshalber als Ausland/VIP behandeln!
     return "Vinted (EU · unklar)", None, True, "unknown"
 
 
@@ -359,6 +352,34 @@ def matches_book_whitelist(title: str, description_short: str | None = None) -> 
     return False
 
 
+def matches_japan_relevance(category: str, title: str, description_short: str | None = None) -> bool:
+    cat = (category or "").lower()
+    hay = f"{title or ''} {description_short or ''}"
+
+    # 1) Harte japanische Fallen (Junk, Batterien, Schutzfolien, leere Kartons) sofort raus!
+    if JAPAN_JUNK_RE.search(hay):
+        return False
+
+    # 2) Club Nintendo darf alles von Club Nintendo sein (Controller, Soundtracks, Figuren, Hüllen, etc.)
+    if cat == "japan_club_nintendo":
+        return bool(JAPAN_CLUB_NINTENDO_RE.search(hay))
+
+    # 3) Nicht gesuchte Konsolen (Switch, PS1-5, Xbox, Wii, N64, SNES...) hart blocken
+    if JAPAN_UNWANTED_CONSOLE_RE.search(hay) and not JAPAN_TARGET_HARDWARE_RE.search(title or ""):
+        return False
+
+    if cat == "japan_consoles":
+        return bool(JAPAN_TARGET_HARDWARE_RE.search(hay))
+    if cat == "japan_exclusives":
+        return bool(JAPAN_TARGET_HARDWARE_RE.search(hay)) and bool(JAPAN_EXCLUSIVE_MARKER_RE.search(hay))
+    if cat == "japan_tech":
+        return bool(JAPAN_TARGET_HARDWARE_RE.search(hay)) and bool(JAPAN_TECH_MARKER_RE.search(hay))
+    if cat == "japan_games":
+        return bool(JAPAN_TARGET_HARDWARE_RE.search(hay))
+
+    return True
+
+
 def matches_profile_relevance(
     profile_name: str,
     category: str,
@@ -369,7 +390,9 @@ def matches_profile_relevance(
     cat = (category or "").lower()
     haystack = f"{title} {description_short or ''}"
 
-    # Fremdsprachige (FR/IT/ES/NL/PL) Buecher, Manga & Blu-rays sind fuer AT-Kaeufer wertlos
+    if cat.startswith("japan_"):
+        return matches_japan_relevance(cat, title, description_short)
+
     if cat in ("books", "bluray"):
         lang = detect_listing_language(title, description_short)
         if lang in ("fr", "it", "es", "nl", "pl"):

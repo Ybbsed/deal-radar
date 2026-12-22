@@ -12,7 +12,13 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.adapters import AUCTION_PLATFORMS
+from app.adapters import (
+    AUCTION_PLATFORMS,
+    JAPAN_CATEGORIES,
+    JAPAN_PLATFORMS,
+    get_jpy_per_eur_rate,
+    parse_japan_listing_meta,
+)
 from app.archive import load_archive_period
 from app.config import configure_logging, get_settings
 from app.database import get_db, init_db
@@ -25,7 +31,7 @@ logger = logging.getLogger(__name__)
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-app = FastAPI(title="Deal-Radar", version="0.5.0")
+app = FastAPI(title="Deal-Radar", version="0.6.0")
 
 CATEGORY_LABELS: dict[str, str] = {
     "all": "Alle",
@@ -37,6 +43,12 @@ CATEGORY_LABELS: dict[str, str] = {
     "books": "Bücher & Manga",
     "bluray": "Blu-ray",
     "sonstiges": "Sonstiges",
+    "auctions": "Auktionen",
+    "japan_consoles": "Consoles",
+    "japan_games": "Games",
+    "japan_tech": "Tech",
+    "japan_club_nintendo": "Club Nintendo",
+    "japan_exclusives": "Exclusives",
 }
 
 CATEGORY_TAB_ORDER: tuple[str, ...] = (
@@ -49,6 +61,15 @@ CATEGORY_TAB_ORDER: tuple[str, ...] = (
     "books",
     "bluray",
     "sonstiges",
+)
+
+JAPAN_TAB_ORDER: tuple[str, ...] = (
+    "all",
+    "japan_consoles",
+    "japan_exclusives",
+    "japan_club_nintendo",
+    "japan_games",
+    "japan_tech",
 )
 
 AUCTION_PLATFORM_LABELS: dict[str, str] = {
@@ -103,6 +124,7 @@ templates.env.globals["format_time_left"] = _format_time_left
 templates.env.globals["format_age"] = _format_age
 templates.env.globals["auction_platform_labels"] = AUCTION_PLATFORM_LABELS
 templates.env.globals["category_labels"] = CATEGORY_LABELS
+templates.env.globals["japan_meta"] = parse_japan_listing_meta
 
 
 @app.on_event("startup")
@@ -132,8 +154,25 @@ def _base_nav_context(db: Session) -> dict:
     settings = get_settings()
     active_auctions = (
         db.scalar(
-            select(func.count(Listing.id)).where(
+            select(func.count(Listing.id))
+            .join(SearchProfile, Listing.profile_id == SearchProfile.id)
+            .where(
                 Listing.is_auction.is_(True),
+                SearchProfile.category.not_in(JAPAN_CATEGORIES),
+                Listing.status.in_(["active", "saved"]),
+            )
+        )
+        or 0
+    )
+    active_japan = (
+        db.scalar(
+            select(func.count(Listing.id))
+            .join(SearchProfile, Listing.profile_id == SearchProfile.id)
+            .where(
+                or_(
+                    SearchProfile.category.in_(JAPAN_CATEGORIES),
+                    Listing.platform.in_(JAPAN_PLATFORMS),
+                ),
                 Listing.status.in_(["active", "saved"]),
             )
         )
@@ -144,20 +183,22 @@ def _base_nav_context(db: Session) -> dict:
         "has_ai": settings.has_ai_gatekeeper,
         "ai_model": settings.gemini_model,
         "nav_auction_count": int(active_auctions),
+        "nav_japan_count": int(active_japan),
     }
 
 
 def _build_category_tabs(
     db_categories: set[str], counts_by_cat: dict[str, int]
 ) -> list[dict[str, str | int]]:
+    excluded_cats = {"auctions", *JAPAN_CATEGORIES}
     ordered: list[str] = ["all"]
     for key in CATEGORY_TAB_ORDER:
-        if key != "all" and key in db_categories:
+        if key != "all" and key in db_categories and key not in excluded_cats:
             ordered.append(key)
     for extra in sorted(db_categories):
-        if extra not in ordered and extra != "auctions":
+        if extra not in ordered and extra not in excluded_cats:
             ordered.append(extra)
-    total_all = sum(counts_by_cat.values())
+    total_all = sum(cnt for cat, cnt in counts_by_cat.items() if cat not in excluded_cats)
     return [
         {
             "key": k,
@@ -169,7 +210,7 @@ def _build_category_tabs(
 
 
 # ------------------------------------------------------------------
-# View 1: Live-Deals (Kleinanzeigen: Willhaben & Vinted)
+# View 1: Live-Deals (AT/EU Kleinanzeigen: Willhaben & Vinted)
 # ------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 def live_deals_view(
@@ -189,7 +230,11 @@ def live_deals_view(
         select(Listing)
         .join(SearchProfile, Listing.profile_id == SearchProfile.id)
         .options(selectinload(Listing.profile))
-        .where(Listing.is_auction.is_(False))
+        .where(
+            Listing.is_auction.is_(False),
+            SearchProfile.category.not_in(JAPAN_CATEGORIES),
+            Listing.platform.not_in(JAPAN_PLATFORMS),
+        )
     )
 
     if category and category != "all":
@@ -228,11 +273,14 @@ def live_deals_view(
 
     listings = list(db.scalars(stmt.limit(150)))
 
-    # Kategorie-Zaehler fuer den aktuellen Status
     count_stmt = (
         select(SearchProfile.category, func.count(Listing.id))
         .join(Listing, Listing.profile_id == SearchProfile.id)
-        .where(Listing.is_auction.is_(False))
+        .where(
+            Listing.is_auction.is_(False),
+            SearchProfile.category.not_in(JAPAN_CATEGORIES),
+            Listing.platform.not_in(JAPAN_PLATFORMS),
+        )
         .group_by(SearchProfile.category)
     )
     if status and status != "all":
@@ -240,11 +288,17 @@ def live_deals_view(
     counts_by_cat = {cat: int(cnt) for cat, cnt in db.execute(count_stmt).all()}
 
     db_categories = set(
-        db.scalars(select(SearchProfile.category).where(SearchProfile.category != "auctions"))
+        db.scalars(
+            select(SearchProfile.category).where(
+                SearchProfile.category.not_in({"auctions", *JAPAN_CATEGORIES})
+            )
+        )
     )
     category_tabs = _build_category_tabs(db_categories, counts_by_cat)
     platforms = sorted(
-        p for p in set(db.scalars(select(SearchProfile.platform))) if p not in AUCTION_PLATFORMS
+        p
+        for p in set(db.scalars(select(SearchProfile.platform)))
+        if p not in AUCTION_PLATFORMS and p not in JAPAN_PLATFORMS
     )
 
     mode = "list" if view_mode == "list" else "grid"
@@ -271,7 +325,137 @@ def live_deals_view(
 
 
 # ------------------------------------------------------------------
-# View 2: Auktionen & Liquidierungen
+# View 2: Japan Import Radar (ZenMarket: Yahoo! Auctions, Mercari, Flea)
+# ------------------------------------------------------------------
+@app.get("/japan", response_class=HTMLResponse)
+def japan_view(
+    request: Request,
+    category: str = Query(default="all"),
+    marketplace: str = Query(default="all"),
+    system_q: str = Query(default="all"),
+    status: str = Query(default="active"),
+    sort_by: str = Query(default="newest"),
+    q: str = Query(default=""),
+    max_bundle_eur: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    stmt = (
+        select(Listing)
+        .join(SearchProfile, Listing.profile_id == SearchProfile.id)
+        .options(selectinload(Listing.profile))
+        .where(
+            or_(
+                SearchProfile.category.in_(JAPAN_CATEGORIES),
+                Listing.platform.in_(JAPAN_PLATFORMS),
+            )
+        )
+    )
+
+    if category and category != "all":
+        stmt = stmt.where(SearchProfile.category == category)
+    if status and status != "all":
+        stmt = stmt.where(Listing.status == status)
+    if marketplace == "yahoo":
+        stmt = stmt.where(Listing.location.ilike("%Yahoo! Auctions%"))
+    elif marketplace == "mercari":
+        stmt = stmt.where(Listing.location.ilike("%Mercari%"))
+    elif marketplace == "flea":
+        stmt = stmt.where(Listing.location.ilike("%Flea%"))
+
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Listing.title.ilike(like),
+                Listing.description_short.ilike(like),
+                Listing.location.ilike(like),
+            )
+        )
+
+    max_b = _parse_float(max_bundle_eur)
+    if max_b is not None:
+        stmt = stmt.where(func.coalesce(Listing.effective_price, Listing.price) <= max_b)
+
+    if sort_by == "bundle_asc":
+        stmt = stmt.order_by(
+            asc(func.coalesce(Listing.effective_price, Listing.price)), desc(Listing.first_seen_at)
+        )
+    elif sort_by == "score":
+        stmt = stmt.order_by(desc(Listing.deal_score), desc(Listing.first_seen_at))
+    elif sort_by == "ending_soon":
+        stmt = stmt.order_by(Listing.ends_at.is_(None), asc(Listing.ends_at), desc(Listing.first_seen_at))
+    else:
+        stmt = stmt.order_by(desc(Listing.first_seen_at), desc(Listing.deal_score))
+
+    raw_listings = list(db.scalars(stmt.limit(180)))
+
+    # Optionaler System-Filter (3ds, ds_gba, gamecube, vita, club_nintendo)
+    if system_q and system_q != "all":
+        sys_map = {
+            "3ds": "3DS / 2DS",
+            "ds_gba": ("DS / DSi", "GameBoy / GBA"),
+            "gamecube": "GameCube",
+            "vita": "PS Vita",
+            "club_nintendo": "Club Nintendo",
+        }
+        target_sys = sys_map.get(system_q)
+        if target_sys:
+            filtered = []
+            for item in raw_listings:
+                meta = parse_japan_listing_meta(item)
+                if isinstance(target_sys, tuple):
+                    if meta["system"] in target_sys:
+                        filtered.append(item)
+                elif meta["system"] == target_sys:
+                    filtered.append(item)
+            listings = filtered
+        else:
+            listings = raw_listings
+    else:
+        listings = raw_listings
+
+    # Sub-Tab Zaehler
+    cnt_stmt = (
+        select(SearchProfile.category, func.count(Listing.id))
+        .join(Listing, Listing.profile_id == SearchProfile.id)
+        .where(SearchProfile.category.in_(JAPAN_CATEGORIES))
+        .group_by(SearchProfile.category)
+    )
+    if status and status != "all":
+        cnt_stmt = cnt_stmt.where(Listing.status == status)
+    counts_by_cat = {cat: int(cnt) for cat, cnt in db.execute(cnt_stmt).all()}
+    total_jp = sum(counts_by_cat.values())
+
+    japan_tabs = [
+        {
+            "key": k,
+            "label": CATEGORY_LABELS.get(k, k),
+            "count": total_jp if k == "all" else counts_by_cat.get(k, 0),
+        }
+        for k in JAPAN_TAB_ORDER
+    ]
+
+    ctx = {
+        **_base_nav_context(db),
+        "active_nav": "japan",
+        "listings": listings[:150],
+        "japan_tabs": japan_tabs,
+        "jpy_rate": get_jpy_per_eur_rate(),
+        "filters": {
+            "category": category,
+            "marketplace": marketplace,
+            "system_q": system_q,
+            "status": status,
+            "sort_by": sort_by,
+            "q": q,
+            "max_bundle_eur": max_bundle_eur or "",
+        },
+    }
+    return templates.TemplateResponse(request=request, name="japan.html", context=ctx)
+
+
+# ------------------------------------------------------------------
+# View 3: Auktionen & Liquidierungen (AT / DE)
 # ------------------------------------------------------------------
 @app.get("/auctions", response_class=HTMLResponse)
 def auctions_view(
@@ -288,7 +472,11 @@ def auctions_view(
         select(Listing)
         .join(SearchProfile, Listing.profile_id == SearchProfile.id)
         .options(selectinload(Listing.profile))
-        .where(or_(Listing.is_auction.is_(True), SearchProfile.category == "auctions"))
+        .where(
+            or_(Listing.is_auction.is_(True), SearchProfile.category == "auctions"),
+            SearchProfile.category.not_in(JAPAN_CATEGORIES),
+            Listing.platform.not_in(JAPAN_PLATFORMS),
+        )
     )
 
     if platform and platform != "all":
@@ -381,6 +569,7 @@ def update_listing_status(
 
     template_map = {
         "auction": "partials/auction_card.html",
+        "japan": "partials/japan_card.html",
         "deal_row": "partials/deal_row.html",
         "deal": "partials/deal_card.html",
     }
@@ -392,7 +581,7 @@ def update_listing_status(
 
 
 # ------------------------------------------------------------------
-# View 3: Markt & Verkaufte Deals (Sold-Tracker + Archiv On-Demand)
+# View 4: Markt & Verkaufte Deals
 # ------------------------------------------------------------------
 @app.get("/market", response_class=HTMLResponse)
 def market_view(
@@ -499,7 +688,7 @@ def load_archive_partial(
 
 
 # ------------------------------------------------------------------
-# View 4: Preis-Historie
+# View 5: Preis-Historie
 # ------------------------------------------------------------------
 @app.get("/history", response_class=HTMLResponse)
 def price_history_view(
@@ -558,7 +747,7 @@ def price_history_view(
 
 
 # ------------------------------------------------------------------
-# View 5: Watchlists & System
+# View 6: Watchlists & System
 # ------------------------------------------------------------------
 @app.get("/watchlists", response_class=HTMLResponse)
 def watchlists_view(

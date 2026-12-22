@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Japan Import · Deal-Radar{% endblock %}
+{% block content %}
+
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-4">
+  <div>
+    <h1 class="text-[20px] font-semibold tracking-tight text-main">Japan Import</h1>
+    <p class="text-[12px] text-mut mt-0.5">
+      Nintendo Handhelds (vor Switch), GameCube, PS Vita &amp; Club Nintendo · Yahoo! Auctions, Mercari &amp; Flea via ZenMarket
+    </p>
+  </div>
+
+  <form method="post" action="/api/scan/run">
+    <button type="submit" class="btn-primary h-[30px] px-3 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      Jetzt scannen
+    </button>
+  </form>
+</div>
+
+<!-- Compact transparent AT 2026 import cost info strip -->
+<div class="surface rounded-lg px-4 py-2.5 mb-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-sec">
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+    <span class="num text-main font-medium">1 € = {{ "%.1f"|format(jpy_rate) }} ¥</span>
+    <span>ZenMarket Fixgebühr: <strong class="text-main num">500 ¥</strong> (~{{ "%.2f"|format(500 / jpy_rate) }} €) · Konsolidierung &amp; 60T Lager gratis</span>
+    <span>AT-Import 2026: <strong class="text-main">20 % EUSt</strong> + <strong class="text-main">3 €</strong> EU-Pauschalzoll (&lt;150 €)</span>
+  </div>
+  <span class="text-mut">Tipp: 4–5 Funde sammeln → spart ~20–25 € Versand &amp; Gebühren pro Gerät</span>
+</div>
+
+<!-- 5 Japan sub-category underline tabs -->
+<div class="border-b hairline mb-4 -mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar">
+  <div class="flex items-center gap-5 min-w-max">
+    {% for tab in japan_tabs %}
+      {% set is_curr = (filters.category == tab.key) %}
+      <a href="/japan?category={{ tab.key }}&marketplace={{ filters.marketplace }}&system_q={{ filters.system_q }}&status={{ filters.status }}&sort_by={{ filters.sort_by }}&q={{ filters.q }}&max_bundle_eur={{ filters.max_bundle_eur }}"
+         class="relative pb-2.5 text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors {{ 'text-main' if is_curr else 'text-mut hover:text-main' }}">
+        <span>{{ tab.label }}</span>
+        <span class="num text-[11px] {{ 'text-sec' if is_curr else 'text-mut' }}">{{ tab.count }}</span>
+        {% if is_curr %}
+          <span class="absolute bottom-0 left-0 right-0 h-[2px]" style="background-color: var(--text-primary);"></span>
+        {% endif %}
+      </a>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Filter toolbar -->
+<form method="get" action="/japan" class="surface rounded-lg p-2.5 mb-5 flex flex-wrap items-center gap-2 text-[12px]">
+  <input type="hidden" name="category" value="{{ filters.category }}" />
+
+  <div class="relative flex-1 min-w-[180px]">
+    <svg class="absolute left-2.5 top-1/2 -translate-y-1/2 text-mut pointer-events-none" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="Suchen (z. B. 3DS LL, Zelda, Spice Orange, Vita, クラブニンテンドー)"
+           class="field w-full h-8 rounded-md pl-8 pr-2.5 text-[12px]" />
+  </div>
+
+  <select name="system_q" onchange="this.form.submit()" class="field h-8 rounded-md px-2.5 text-[12px]">
+    <option value="all" {{ 'selected' if filters.system_q == 'all' }}>Alle Systeme</option>
+    <option value="3ds" {{ 'selected' if filters.system_q == '3ds' }}>3DS / 2DS Familie</option>
+    <option value="ds_gba" {{ 'selected' if filters.system_q == 'ds_gba' }}>DS / GameBoy / GBA</option>
+    <option value="gamecube" {{ 'selected' if filters.system_q == 'gamecube' }}>GameCube</option>
+    <option value="vita" {{ 'selected' if filters.system_q == 'vita' }}>PS Vita</option>
+    <option value="club_nintendo" {{ 'selected' if filters.system_q == 'club_nintendo' }}>Club Nintendo</option>
+  </select>
+
+  <select name="marketplace" onchange="this.form.submit()" class="field h-8 rounded-md px-2.5 text-[12px]">
+    <option value="all" {{ 'selected' if filters.marketplace == 'all' }}>Alle JP-Märkte</option>
+    <option value="yahoo" {{ 'selected' if filters.marketplace == 'yahoo' }}>Yahoo! Auctions</option>
+    <option value="mercari" {{ 'selected' if filters.marketplace == 'mercari' }}>Mercari JP</option>
+    <option value="flea" {{ 'selected' if filters.marketplace == 'flea' }}>Yahoo Flea</option>
+  </select>
+
+  <select name="status" onchange="this.form.submit()" class="field h-8 rounded-md px-2.5 text-[12px]">
+    <option value="active" {{ 'selected' if filters.status == 'active' }}>Aktiv</option>
+    <option value="saved" {{ 'selected' if filters.status == 'saved' }}>Für Paket gemerkt</option>
+    <option value="dismissed" {{ 'selected' if filters.status == 'dismissed' }}>Ausgeblendet</option>
+    <option value="all" {{ 'selected' if filters.status == 'all' }}>Alle</option>
+  </select>
+
+  <select name="sort_by" onchange="this.form.submit()" class="field h-8 rounded-md px-2.5 text-[12px]">
+    <option value="newest" {{ 'selected' if filters.sort_by == 'newest' }}>Sort: Neueste</option>
+    <option value="bundle_asc" {{ 'selected' if filters.sort_by == 'bundle_asc' }}>Sort: Günstigster AT-Preis</option>
+    <option value="score" {{ 'selected' if filters.sort_by == 'score' }}>Sort: Score</option>
+    <option value="ending_soon" {{ 'selected' if filters.sort_by == 'ending_soon' }}>Sort: Auktion endet bald</option>
+  </select>
+
+  <input type="number" step="10" name="max_bundle_eur" value="{{ filters.max_bundle_eur }}" placeholder="Max 5er €"
+         class="field num h-8 w-24 rounded-md px-2 text-[12px]" />
+
+  <button type="submit" class="btn-primary h-8 px-3 rounded-md font-medium">Filtern</button>
+  {% if filters.q or filters.max_bundle_eur or filters.system_q != 'all' or filters.marketplace != 'all' or filters.status != 'active' %}
+    <a href="/japan?category={{ filters.category }}" class="btn-ghost h-8 px-2.5 rounded-md inline-flex items-center">Reset</a>
+  {% endif %}
+</form>
+
+{% if listings %}
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+    {% for item in listings %}
+      {% include "partials/japan_card.html" %}
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="surface rounded-lg py-16 px-6 text-center">
+    <p class="text-[14px] font-medium text-main">Noch keine Japan-Funde für diesen Filter</p>
+    <p class="text-[12px] text-mut mt-1">Einmal <code>python -m app.fix_data</code> ausführen und oben auf <strong>Jetzt scannen</strong> klicken.</p>
+  </div>
+{% endif %}
+
+{% endblock %}

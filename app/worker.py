@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters import (
     AUCTION_PLATFORMS,
+    JAPAN_PLATFORMS,
     GeizhalsAdapter,
     RawListing,
     ScanResult,
@@ -123,6 +124,7 @@ def scan_profile(
 
     is_baseline = profile.last_scanned_at is None
     is_auction_platform = profile.platform.lower() in AUCTION_PLATFORMS
+    is_japan_profile = profile.platform.lower() in JAPAN_PLATFORMS or (profile.category or "").lower().startswith("japan_")
     is_vinted = profile.platform.lower() == "vinted"
     previous_ok_scans = (
         db.scalar(
@@ -189,17 +191,10 @@ def scan_profile(
             eff_price = (
                 raw.effective_price
                 if raw.effective_price is not None
-                else (compute_effective_price(raw.price, raw.buyer_premium_pct, raw.vat_pct) if is_auc else raw.price)
+                else (compute_effective_price(raw.price, raw.buyer_premium_pct, raw.vat_pct) if is_auc else None)
             )
 
             if existing is None:
-                # ------------------------------------------------------------------
-                # VINTED AUSLANDS-SCHUTZ (FR / IT / ES / NL / PL / unklare EU-Herkunft):
-                # 1) Bei sprachneutralen/unklaren Vinted-Inseraten kurz per Detail-Fetch
-                #    echtes Land pruefen (max 6x/Profil) — vielleicht ist es doch AT!
-                # 2) Bleibt es Ausland: beim Baseline-Scan direkt ueberspringen (0 Bloat),
-                #    beim Delta-Scan NUR die besten Kandidaten gesammelt an Gemini senden!
-                # ------------------------------------------------------------------
                 enriched = raw
                 if (
                     is_vinted
@@ -213,7 +208,7 @@ def scan_profile(
                     if not passes_profile_filters(profile, enriched):
                         continue
 
-                score_price = eff_price if is_auc else enriched.price
+                score_price = eff_price if (is_auc and eff_price is not None) else enriched.price
                 score_info = calculate_deal_score(
                     price=score_price,
                     title=enriched.title,
@@ -228,7 +223,6 @@ def scan_profile(
                     if is_baseline or not gatekeeper.is_active:
                         foreign_skipped += 1
                         continue
-                    # Nur vielversprechende Auslands-Kandidaten (Score >= Alert-Schwelle) ueberhaupt pruefen
                     if score_info.score >= profile.min_score_for_alert:
                         foreign_queue.append((enriched, score_info, content_hash))
                     else:
@@ -238,6 +232,7 @@ def scan_profile(
                 if (
                     not is_baseline
                     and not is_vinted
+                    and not is_japan_profile
                     and not enriched.description_short
                     and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE
                 ):
@@ -265,7 +260,7 @@ def scan_profile(
                     bid_count=enriched.bid_count,
                     buyer_premium_pct=enriched.buyer_premium_pct,
                     vat_pct=enriched.vat_pct,
-                    effective_price=eff_price if is_auc else None,
+                    effective_price=eff_price,
                     deal_score=score_info.score,
                     content_hash=content_hash,
                     status="active",
@@ -278,7 +273,6 @@ def scan_profile(
                 newly_created.append((listing, score_info))
                 new_count += 1
             else:
-                # Bereits verworfene Auslands-Inserate nie wieder reaktivieren
                 if existing.status == "dismissed":
                     existing.last_seen_at = now
                     continue
@@ -290,21 +284,23 @@ def scan_profile(
                     existing.removed_at = None
                     existing.time_online_minutes = None
 
-                if is_auc:
-                    existing.is_auction = True
+                if is_auc or is_japan_profile:
                     if raw.ends_at is not None:
                         existing.ends_at = raw.ends_at
                     if raw.bid_count is not None:
                         existing.bid_count = raw.bid_count
+                    if eff_price is not None:
+                        existing.effective_price = eff_price
+                if is_auc:
+                    existing.is_auction = True
                     existing.buyer_premium_pct = raw.buyer_premium_pct
                     existing.vat_pct = raw.vat_pct
-                    existing.effective_price = eff_price
 
                 price_changed = abs(existing.price - raw.price) > 0.001
                 hash_changed = existing.content_hash != content_hash
 
                 if price_changed or hash_changed:
-                    if not is_vinted and not raw.description_short and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
+                    if not is_vinted and not is_japan_profile and not raw.description_short and detail_fetches < MAX_DETAIL_FETCHES_PER_PROFILE:
                         enriched = adapter.fetch_detail(raw)
                         detail_fetches += 1
                     else:
@@ -317,7 +313,8 @@ def scan_profile(
                         db.add(PriceHistory(listing_id=existing.id, price=enriched.price, recorded_at=now))
 
                     existing.title = enriched.title[:300]
-                    if enriched.description_short:
+                    # Bestehende deutsche KI-Uebersetzung bei Japan-Listings nicht ueberschreiben
+                    if enriched.description_short and not (existing.description_short or "").startswith("DE: "):
                         existing.description_short = enriched.description_short[:1000]
                     existing.location = enriched.location or existing.location
                     existing.condition = enriched.condition or existing.condition
@@ -325,7 +322,7 @@ def scan_profile(
                     existing.image_url = enriched.image_url or existing.image_url
                     existing.content_hash = content_hash
 
-                    score_price = eff_price if is_auc else existing.price
+                    score_price = eff_price if (is_auc and eff_price is not None) else existing.price
                     score_info = calculate_deal_score(
                         price=score_price,
                         title=existing.title,
@@ -339,12 +336,10 @@ def scan_profile(
                     existing.deal_score = score_info.score
                     updated_count += 1
 
-                    if not is_auc and price_changed and existing.price < old_price and existing.status != "dismissed":
+                    if not is_auc and not is_japan_profile and price_changed and existing.price < old_price and existing.status != "dismissed":
                         notifier.notify_price_drop(profile, existing, old_price, score_info)
 
-        # ------------------------------------------------------------------
-        # Auslands-Vinted VIP-Check ueber Gemini (nur die Top-Kandidaten)
-        # ------------------------------------------------------------------
+        # Auslands-Vinted VIP-Check ueber Gemini
         if foreign_queue:
             foreign_queue.sort(key=lambda tup: tup[1].score, reverse=True)
             to_check = foreign_queue[:MAX_FOREIGN_AI_CHECKS_PER_PROFILE]
@@ -404,8 +399,6 @@ def scan_profile(
                     approved_foreign.append((listing, sc, dec))
                     new_count += 1
                 else:
-                    # Als dismissed merken, damit wir dasselbe Auslands-Inserat beim naechsten Scan
-                    # NICHT nochmal an die Gemini-API schicken (spart Tokens & haelt Feed leer)
                     stub = Listing(
                         profile_id=profile.id,
                         platform=raw_item.platform,
@@ -447,17 +440,8 @@ def scan_profile(
                     )
                     if msg_id:
                         listing.discord_message_id = msg_id
-                    logger.info(
-                        "🌍 Auslands-Vinted freigegeben (%s) | '%s' (%.2f €) | %s",
-                        "SUPER-HOT" if is_hot else "KI-Empfehlung",
-                        listing.title[:60],
-                        listing.price,
-                        dec.reason or "",
-                    )
 
-        # ------------------------------------------------------------------
-        # Normale lokale Inserate speichern & durch KI-Gatekeeper + SUPER-HOT pruefen
-        # ------------------------------------------------------------------
+        # Normale lokale & Japan-Inserate speichern + KI-Gatekeeper + Uebersetzer + Discord
         if newly_created:
             db.flush()
             for listing, _ in newly_created:
@@ -490,7 +474,9 @@ def scan_profile(
                                 "effective_price": l.effective_price,
                                 "description": l.description_short,
                                 "score": l.deal_score,
+                                "location": l.location,
                                 "is_foreign": False,
+                                "is_japan": is_japan_profile,
                             }
                             for l, _, _ in alert_queue
                         ],
@@ -509,17 +495,36 @@ def scan_profile(
                             continue
 
                         ai_note = decision.reason if decision else None
+                        tr_title = decision.translated_title if decision else None
                         is_hot = bool(decision and decision.keep and decision.super_hot)
                         hot_pitch = decision.super_hot_pitch if is_hot else None
+
+                        if is_japan_profile and tr_title:
+                            prev_desc = listing.description_short or ""
+                            if not prev_desc.startswith("DE: "):
+                                listing.description_short = (
+                                    f"DE: {tr_title} | {prev_desc}" if prev_desc else f"DE: {tr_title}"
+                                )[:1000]
+
                         if is_hot:
                             logger.info(
                                 "🚨 GEMINI SUPER-HOT | '%s' (%.2f €) | %s",
-                                listing.title[:65],
-                                listing.effective_price if listing.is_auction and listing.effective_price else listing.price,
+                                (tr_title or listing.title)[:65],
+                                listing.effective_price if listing.effective_price else listing.price,
                                 hot_pitch or ai_note or "Top-Schnapper",
                             )
 
-                        if listing.is_auction:
+                        if is_japan_profile:
+                            msg_id = notifier.notify_japan_deal(
+                                profile,
+                                listing,
+                                score_info,
+                                ai_note=ai_note,
+                                translated_title=tr_title,
+                                is_super_hot=is_hot,
+                                super_hot_pitch=hot_pitch,
+                            )
+                        elif listing.is_auction:
                             msg_id = notifier.notify_auction_alert(
                                 profile,
                                 listing,
@@ -541,7 +546,7 @@ def scan_profile(
                         if msg_id:
                             listing.discord_message_id = msg_id
 
-        # Last-Minute-Auktions-Check fuer bereits gespeicherte aktive Auktionen
+        # Last-Minute-Auktions-Check (nur AT/DE Auktionsplattformen)
         if is_auction_platform and not is_baseline:
             window_end = now + timedelta(minutes=settings.auction_alert_minutes_before_end)
             ending_candidates = list(
@@ -596,11 +601,6 @@ def scan_profile(
                     dec = ai_end.get(auc.external_id)
                     if dec and not dec.keep:
                         auc.status = "dismissed"
-                        logger.info(
-                            "KI-Gatekeeper (Auktion) aussortiert | '%s' | Grund: %s",
-                            auc.title[:65],
-                            dec.reason or "unpassend",
-                        )
                         continue
                     is_hot = bool(dec and dec.keep and dec.super_hot)
                     msg_id = notifier.notify_auction_alert(
@@ -722,7 +722,11 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
     query_cache: dict[tuple, ScanResult] = {}
 
     if gatekeeper.is_active:
-        logger.info("KI-Gatekeeper + Super-Hot Kurator aktiv (Modell: %s | Vinted-Laender: %s).", settings.gemini_model, ",".join(settings.vinted_allowed_countries))
+        logger.info(
+            "KI-Gatekeeper + Super-Hot + Japan-Uebersetzer aktiv (Modell: %s | Vinted-Laender: %s).",
+            settings.gemini_model,
+            ",".join(settings.vinted_allowed_countries),
+        )
     else:
         logger.info("KI-Gatekeeper inaktiv (kein GEMINI_API_KEY gesetzt - normale Filter laufen weiter).")
 
@@ -738,12 +742,6 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
 
         for profile in profiles:
             if not is_profile_due(profile, now, settings.scan_jitter_ratio, force=force):
-                logger.debug(
-                    "Profil #%d '%s' noch nicht faellig (Intervall %d Min).",
-                    profile.id,
-                    profile.name,
-                    profile.scan_interval_min,
-                )
                 continue
             log_entry = scan_profile(db, profile, notifier, gatekeeper, query_cache)
             logs.append(log_entry)

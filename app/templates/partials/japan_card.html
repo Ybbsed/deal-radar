@@ -1,0 +1,132 @@
+{% set jm = japan_meta(item) %}
+{% set cost = jm.cost %}
+{% set t = format_time_left(item.ends_at) if item.ends_at else None %}
+{% set age_str = format_age(item.first_seen_at) %}
+<article id="japan-card-{{ item.id }}"
+         class="surface card-hover rounded-lg overflow-hidden flex flex-col justify-between {{ 'opacity-50' if item.status == 'dismissed' else '' }}">
+
+  <div>
+    <!-- Image header -->
+    <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
+       class="block relative aspect-[16/10] overflow-hidden" style="background-color: var(--img-bg);">
+      {% if item.image_url %}
+        <img src="{{ item.image_url }}" alt="{{ item.title }}"
+             class="w-full h-full object-cover transition-transform duration-300 hover:scale-[1.02]" loading="lazy" />
+      {% else %}
+        <div class="w-full h-full flex items-center justify-center text-[11px] text-mut">Kein Bild</div>
+      {% endif %}
+
+      <!-- Top-left: System / Auction timer -->
+      <span class="absolute top-2 left-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium backdrop-blur-md"
+            style="{% if t and t.urgency == 'hot' %}background-color: rgba(220,38,38,0.92); color: #FFFFFF;
+                   {% else %}background-color: rgba(9,9,11,0.78); color: #F4F4F5; border: 1px solid rgba(255,255,255,0.10);{% endif %}">
+        {% if t %}
+          <span class="num">{{ t.label }}</span>
+          {% if item.bid_count is not none %}<span class="opacity-70">· {{ item.bid_count }}B</span>{% endif %}
+        {% else %}
+          <span>{{ jm.system }}</span>
+        {% endif %}
+      </span>
+
+      <!-- Top-right: Japanese marketplace -->
+      <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded text-[10px] font-medium backdrop-blur-md"
+            style="background-color: rgba(9,9,11,0.74); color: #D4D4D8;">
+        {{ jm.marketplace }}
+      </span>
+
+      {% if item.status == 'saved' %}
+        <span class="absolute bottom-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-medium backdrop-blur-md"
+              style="background-color: rgba(249,115,22,0.92); color: #FFFFFF;">
+          Gemerkt
+        </span>
+      {% endif %}
+    </a>
+
+    <!-- Body -->
+    <div class="p-3.5 space-y-2.5">
+      <!-- Title: German AI translation first if available, else original JP -->
+      <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" class="block group">
+        {% if jm.de_title %}
+          <div class="text-[13px] font-medium leading-[1.35] text-main group-hover:underline line-clamp-2">
+            {{ jm.de_title }}
+          </div>
+          <div class="text-[11px] text-mut truncate mt-0.5">{{ item.title }}</div>
+        {% else %}
+          <div class="text-[13px] font-medium leading-[1.35] text-main group-hover:underline line-clamp-2 min-h-[2.7em]">
+            {{ item.title }}
+          </div>
+        {% endif %}
+      </a>
+
+      <!-- Honest 3-Column AT Landed Cost Strip (ZERO Hidden Fees!) -->
+      <div class="grid grid-cols-3 border hairline rounded-md divide-x hairline text-left" style="background-color: var(--bg-canvas);">
+        <div class="px-2 py-1.5">
+          <div class="text-[9px] uppercase tracking-wider text-mut">Japan</div>
+          <div class="num text-[12px] font-medium text-sec mt-0.5">¥{{ "{:,}".format(cost.price_jpy) }}</div>
+          <div class="num text-[10px] text-mut">≈ {{ "%.0f"|format(cost.price_eur) }} €</div>
+        </div>
+        <div class="px-2 py-1.5" title="Inkl. 500¥ ZenMarket Fee, Versandanteil (5er-Paket), 20% EUSt & EU-Zoll">
+          <div class="text-[9px] uppercase tracking-wider text-mut">5er-Paket</div>
+          <div class="num text-[13px] font-semibold mt-0.5" style="color: var(--ok);">≈ {{ "%.0f"|format(cost.bundle_total_eur) }} €</div>
+          <div class="text-[9px] text-mut">AT real</div>
+        </div>
+        <div class="px-2 py-1.5" title="Einzelversand nach AT (ohne IOSS ggf. ~{{ '%.0f'|format(cost.single_no_ioss_eur) }} €)">
+          <div class="text-[9px] uppercase tracking-wider text-mut">Einzeln</div>
+          <div class="num text-[12px] font-medium text-sec mt-0.5">≈ {{ "%.0f"|format(cost.single_total_eur) }} €</div>
+          <div class="num text-[9px] text-mut">Post ~{{ "%.0f"|format(cost.single_no_ioss_eur) }}€</div>
+        </div>
+      </div>
+
+      <!-- Meta: Region + System + Age -->
+      <div class="flex items-center justify-between gap-2 text-[11px] text-mut">
+        <div class="flex items-center gap-1.5 min-w-0 truncate">
+          <span class="w-1.5 h-1.5 rounded-full shrink-0"
+                style="background-color: {% if jm.region_tone == 'ok' %}var(--ok){% elif jm.region_tone == 'warn' %}var(--warn){% else %}var(--text-muted){% endif %};"></span>
+          <span class="truncate">{{ jm.system }} · {{ jm.region }}</span>
+        </div>
+        {% if age_str %}
+          <span class="num shrink-0">{{ age_str }}</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="px-3.5 py-2 border-t hairline flex items-center justify-between gap-2">
+    <span class="text-[11px] text-mut truncate">
+      {{ category_labels.get(item.profile.category, item.profile.category) if item.profile else 'Japan' }}
+      · <span class="num">{{ item.deal_score }}</span>
+    </span>
+
+    <div class="flex items-center gap-1 shrink-0">
+      <button hx-post="/api/listings/{{ item.id }}/status"
+              hx-vals='{"new_status": "{{ "active" if item.status == "saved" else "saved" }}", "card_type": "japan"}'
+              hx-target="#japan-card-{{ item.id }}"
+              hx-swap="outerHTML"
+              title="{{ 'Aus Gemerkt entfernen' if item.status == 'saved' else 'Für Sammelpaket merken' }}"
+              class="w-7 h-7 rounded inline-flex items-center justify-center text-mut hover:text-main transition-colors"
+              style="{{ 'background-color: var(--bg-elevated); color: var(--accent);' if item.status == 'saved' else '' }}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="{{ 'currentColor' if item.status == 'saved' else 'none' }}" stroke="currentColor" stroke-width="1.8">
+          <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+        </svg>
+      </button>
+
+      <button hx-post="/api/listings/{{ item.id }}/status"
+              hx-vals='{"new_status": "{{ "active" if item.status == "dismissed" else "dismissed" }}", "card_type": "japan"}'
+              hx-target="#japan-card-{{ item.id }}"
+              hx-swap="outerHTML"
+              title="{{ 'Wiederherstellen' if item.status == 'dismissed' else 'Ausblenden' }}"
+              class="w-7 h-7 rounded inline-flex items-center justify-center text-mut hover:text-main transition-colors">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+
+      <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer"
+         class="btn-primary h-7 px-2.5 rounded text-[11px] font-medium inline-flex items-center gap-1">
+        ZenMarket
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+      </a>
+    </div>
+  </div>
+</article>

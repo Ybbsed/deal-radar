@@ -1,11 +1,7 @@
-from app.adapters.auction_adapters import (
-    AurenaAdapter,
-    BaseAuctionAdapter,
-    DorotheumAdapter,
-    JustizAuktionAdapter,
-    KarnerDechowAdapter,
-    ZollAuktionAdapter,
-)
+from __future__ import annotations
+
+from app.adapters import auction_adapters as _auction_mod
+from app.adapters.auction_adapters import AUCTION_PLATFORMS
 from app.adapters.base import (
     BasePlatformAdapter,
     BaseReferenceAdapter,
@@ -17,50 +13,60 @@ from app.adapters.geizhals_adapter import GeizhalsAdapter
 from app.adapters.mock_adapter import MockAdapter
 from app.adapters.vinted_adapter import VintedAdapter
 from app.adapters.willhaben_adapter import WillhabenAdapter
+from app.adapters.zenmarket_adapter import (
+    JAPAN_CATEGORIES,
+    JAPAN_PLATFORMS,
+    ZenMarketAdapter,
+    calculate_japan_landed_cost,
+    detect_japan_system_and_region,
+    get_jpy_per_eur_rate,
+    parse_japan_listing_meta,
+)
 
-AUCTION_PLATFORMS: set[str] = {
-    "aurena",
-    "karner_dechow",
-    "dorotheum",
-    "justiz_auktion",
-    "zoll_auktion",
-}
 
-PLATFORM_ADAPTERS: dict[str, BasePlatformAdapter] = {
-    "mock": MockAdapter(),
-    "willhaben": WillhabenAdapter(),
-    "vinted": VintedAdapter(),
-    "aurena": AurenaAdapter(),
-    "karner_dechow": KarnerDechowAdapter(),
-    "dorotheum": DorotheumAdapter(),
-    "justiz_auktion": JustizAuktionAdapter(),
-    "zoll_auktion": ZollAuktionAdapter(),
-}
+def _build_registry() -> dict[str, type[BasePlatformAdapter]]:
+    reg: dict[str, type[BasePlatformAdapter]] = {
+        "willhaben": WillhabenAdapter,
+        "vinted": VintedAdapter,
+        "mock": MockAdapter,
+        "zenmarket": ZenMarketAdapter,
+    }
+    for obj in vars(_auction_mod).values():
+        if isinstance(obj, type) and issubclass(obj, BasePlatformAdapter) and obj is not BasePlatformAdapter:
+            pname = str(getattr(obj, "platform_name", "") or "").strip().lower()
+            if pname and pname not in ("base", "auction_base"):
+                reg[pname] = obj
+    return reg
+
+
+ADAPTER_REGISTRY: dict[str, type[BasePlatformAdapter]] = _build_registry()
 
 
 def get_platform_adapter(platform: str) -> BasePlatformAdapter:
-    key = (platform or "").lower().strip()
-    if key not in PLATFORM_ADAPTERS:
+    key = (platform or "").strip().lower()
+    cls = ADAPTER_REGISTRY.get(key)
+    if cls is None:
         raise ValueError(f"Unbekannte Plattform: {platform!r}")
-    return PLATFORM_ADAPTERS[key]
+    return cls()
 
 
 __all__ = [
+    "AUCTION_PLATFORMS",
+    "JAPAN_CATEGORIES",
+    "JAPAN_PLATFORMS",
     "BasePlatformAdapter",
     "BaseReferenceAdapter",
-    "BaseAuctionAdapter",
     "RawListing",
     "ScanResult",
     "compute_effective_price",
-    "MockAdapter",
-    "WillhabenAdapter",
-    "VintedAdapter",
-    "AurenaAdapter",
-    "KarnerDechowAdapter",
-    "DorotheumAdapter",
-    "JustizAuktionAdapter",
-    "ZollAuktionAdapter",
+    "calculate_japan_landed_cost",
+    "detect_japan_system_and_region",
+    "get_jpy_per_eur_rate",
+    "parse_japan_listing_meta",
     "GeizhalsAdapter",
-    "AUCTION_PLATFORMS",
+    "MockAdapter",
+    "VintedAdapter",
+    "WillhabenAdapter",
+    "ZenMarketAdapter",
     "get_platform_adapter",
 ]
