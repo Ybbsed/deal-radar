@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from app.adapters import auction_adapters as _auction_mod
-from app.adapters.auction_adapters import AUCTION_PLATFORMS
 from app.adapters.base import (
     BasePlatformAdapter,
     BaseReferenceAdapter,
@@ -40,6 +39,16 @@ def _build_registry() -> dict[str, type[BasePlatformAdapter]]:
 
 
 ADAPTER_REGISTRY: dict[str, type[BasePlatformAdapter]] = _build_registry()
+
+AUCTION_PLATFORMS: set[str] = {
+    "aurena",
+    "karner_dechow",
+    "dorotheum",
+    "justiz_auktion",
+    "zoll_auktion",
+} | {
+    k for k in ADAPTER_REGISTRY if k not in {"willhaben", "vinted", "mock", "zenmarket"}
+}
 
 
 def get_platform_adapter(platform: str) -> BasePlatformAdapter:
