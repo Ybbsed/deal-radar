@@ -30,7 +30,7 @@ class SearchProfile(Base):
     category: Mapped[str] = mapped_column(String(64), nullable=False, default="sonstiges", index=True)
     platform: Mapped[str] = mapped_column(String(32), nullable=False, default="mock", index=True)
     query_url: Mapped[str | None] = mapped_column(Text, nullable=True)
-    keywords: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    keywords: Mapped[str | None] = mapped_column(Text, nullable=True)
     exclude_keywords: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
 
     min_price: Mapped[float | None] = mapped_column(Float, nullable=True)
