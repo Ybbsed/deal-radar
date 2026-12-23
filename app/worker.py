@@ -26,6 +26,7 @@ from app.filters import matches_profile_excludes, matches_profile_relevance
 from app.models import Listing, PriceHistory, ReferencePrice, ScanLog, SearchProfile, utcnow
 from app.notifier import DiscordNotifier
 from app.scoring import calculate_deal_score, refresh_db_medians, resolve_reference_price
+from app.wishlist_sniper import WishlistMatch, match_wishlist_listing
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,20 @@ def passes_profile_filters(profile: SearchProfile, item: RawListing) -> bool:
         return False
     if matches_profile_excludes(item.title, item.description_short, profile.exclude_keywords):
         return False
+
+    # Dedizierte Wishlist-Profile behalten AUSSCHLIESSLICH echte brutale Wishlist-Treffer!
+    if (profile.category or "").lower() == "wishlist":
+        return (
+            match_wishlist_listing(
+                title=item.title,
+                description_short=item.description_short,
+                price=compare_price,
+                platform=item.platform,
+                location=item.location,
+            )
+            is not None
+        )
+
     if not matches_profile_relevance(profile.name, profile.category, item.title, item.description_short):
         return False
     return True
@@ -110,6 +125,74 @@ def _refresh_geizhals_reference_if_needed(db: Session, profile: SearchProfile) -
     db.flush()
 
 
+def _process_wishlist_queue(
+    *,
+    profile: SearchProfile,
+    notifier: DiscordNotifier,
+    gatekeeper: AIGatekeeper,
+    wishlist_queue: list[tuple[Listing, WishlistMatch, float | None]],
+    dismiss_on_reject: bool = False,
+) -> int:
+    """
+    Verifiziert brutale Wishlist-Kandidaten via Gemini (Fail-Closed) und schickt
+    bestaetigte Treffer EXKLUSIV in DISCORD_WEBHOOK_SUPER_HOT!
+    """
+    if not wishlist_queue:
+        return 0
+
+    verifications = gatekeeper.verify_wishlist_matches(
+        [
+            {
+                "id": l.external_id,
+                "wishlist_title": m.item_title,
+                "criteria": m.criteria,
+                "limit_eur": m.limit_eur,
+                "title": l.title,
+                "price": l.price,
+                "description": l.description_short,
+                "platform": l.platform,
+                "location": l.location,
+            }
+            for l, m, _ in wishlist_queue
+        ]
+    )
+
+    sent = 0
+    for listing, match, old_price in wishlist_queue:
+        ver = verifications.get(listing.external_id)
+        if ver is None or not ver.confirmed:
+            if dismiss_on_reject:
+                listing.status = "dismissed"
+            logger.info(
+                "Wishlist-Sniper abgelehnt | '%s' (%.2f € vs. Limit %.0f €) | Grund: %s",
+                listing.title[:65],
+                listing.price,
+                match.limit_eur,
+                (ver.note if ver else "unbestaetigt"),
+            )
+            continue
+
+        logger.info(
+            "🎯 WISHLIST SNIPER TREFFER | %s | '%.60s' fuer %.2f € (Limit ≤ %.0f €)!",
+            match.item_title,
+            listing.title,
+            listing.price,
+            match.limit_eur,
+        )
+        msg_id = notifier.notify_wishlist_hit(
+            profile,
+            listing,
+            match,
+            ai_note=ver.note,
+            old_price=old_price,
+        )
+        if msg_id and not listing.discord_message_id:
+            listing.discord_message_id = msg_id
+        sent += 1
+
+    return sent
+
+
 def scan_profile(
     db: Session,
     profile: SearchProfile,
@@ -125,7 +208,9 @@ def scan_profile(
     is_baseline = profile.last_scanned_at is None
     is_auction_platform = profile.platform.lower() in AUCTION_PLATFORMS
     is_japan_profile = profile.platform.lower() in JAPAN_PLATFORMS or (profile.category or "").lower().startswith("japan_")
+    is_wishlist_profile = (profile.category or "").lower() == "wishlist"
     is_vinted = profile.platform.lower() == "vinted"
+
     previous_ok_scans = (
         db.scalar(
             select(func.count(ScanLog.id)).where(
@@ -183,6 +268,7 @@ def scan_profile(
 
         newly_created: list[tuple[Listing, object]] = []
         foreign_queue: list[tuple[RawListing, object, str]] = []
+        wishlist_drop_queue: list[tuple[Listing, WishlistMatch, float | None]] = []
 
         for raw in filtered_items:
             content_hash = compute_content_hash(raw.external_id, raw.price, raw.title)
@@ -220,7 +306,8 @@ def scan_profile(
                 )
 
                 if is_vinted and enriched.is_foreign:
-                    if is_baseline or not gatekeeper.is_active:
+                    # Auslands-Vinted darf in Wishlist-Profilen nicht rein (Fremdsprachen/Porto!)
+                    if is_wishlist_profile or is_baseline or not gatekeeper.is_active:
                         foreign_skipped += 1
                         continue
                     if score_info.score >= profile.min_score_for_alert:
@@ -240,6 +327,9 @@ def scan_profile(
                     detail_fetches += 1
                     if not passes_profile_filters(profile, enriched):
                         continue
+
+                # Wishlist-Treffer bekommen automatisch hohen Score fuer die Anzeige im Dashboard
+                final_score = 95 if is_wishlist_profile else score_info.score
 
                 listing = Listing(
                     profile_id=profile.id,
@@ -261,7 +351,7 @@ def scan_profile(
                     buyer_premium_pct=enriched.buyer_premium_pct,
                     vat_pct=enriched.vat_pct,
                     effective_price=eff_price,
-                    deal_score=score_info.score,
+                    deal_score=final_score,
                     content_hash=content_hash,
                     status="active",
                     missed_scans=0,
@@ -313,7 +403,6 @@ def scan_profile(
                         db.add(PriceHistory(listing_id=existing.id, price=enriched.price, recorded_at=now))
 
                     existing.title = enriched.title[:300]
-                    # Bestehende deutsche KI-Uebersetzung bei Japan-Listings nicht ueberschreiben
                     if enriched.description_short and not (existing.description_short or "").startswith("DE: "):
                         existing.description_short = enriched.description_short[:1000]
                     existing.location = enriched.location or existing.location
@@ -333,11 +422,32 @@ def scan_profile(
                         first_seen_at=existing.first_seen_at,
                         is_new=False,
                     )
-                    existing.deal_score = score_info.score
+                    existing.deal_score = 95 if is_wishlist_profile else score_info.score
                     updated_count += 1
 
                     if not is_auc and not is_japan_profile and price_changed and existing.price < old_price and existing.status != "dismissed":
-                        notifier.notify_price_drop(profile, existing, old_price, score_info)
+                        if not is_wishlist_profile:
+                            notifier.notify_price_drop(profile, existing, old_price, score_info)
+                        # Preisdrop-Sniper: Wenn ein Preis jetzt unter dein Brutal-Wishlist-Limit faellt!
+                        wl_drop_match = match_wishlist_listing(
+                            title=existing.title,
+                            description_short=existing.description_short,
+                            price=existing.price,
+                            platform=existing.platform,
+                            location=existing.location,
+                        )
+                        if wl_drop_match is not None and old_price > wl_drop_match.limit_eur:
+                            wishlist_drop_queue.append((existing, wl_drop_match, old_price))
+
+        # Preisdrop-Wishlist-Sniper ausfuehren
+        if wishlist_drop_queue and not is_baseline:
+            _process_wishlist_queue(
+                profile=profile,
+                notifier=notifier,
+                gatekeeper=gatekeeper,
+                wishlist_queue=wishlist_drop_queue,
+                dismiss_on_reject=False,
+            )
 
         # Auslands-Vinted VIP-Check ueber Gemini
         if foreign_queue:
@@ -441,110 +551,164 @@ def scan_profile(
                     if msg_id:
                         listing.discord_message_id = msg_id
 
-        # Normale lokale & Japan-Inserate speichern + KI-Gatekeeper + Uebersetzer + Discord
+        # Neue Inserate verarbeiten
         if newly_created:
             db.flush()
             for listing, _ in newly_created:
                 db.add(PriceHistory(listing_id=listing.id, price=listing.price, recorded_at=now))
 
             if not is_baseline or profile.platform.lower() == "mock":
-                alert_queue: list[tuple[Listing, object, bool]] = []
-                for listing, score_info in newly_created:
-                    if listing.is_auction:
-                        ending_soon = _is_auction_ending_soon(
-                            listing.ends_at, now, settings.auction_alert_minutes_before_end
+                # --- FALL A: Dediziertes Wishlist-Sniper-Profil ---
+                if is_wishlist_profile:
+                    wl_candidates: list[tuple[Listing, WishlistMatch, float | None]] = []
+                    for listing, _ in newly_created:
+                        m = match_wishlist_listing(
+                            title=listing.title,
+                            description_short=listing.description_short,
+                            price=listing.price,
+                            platform=listing.platform,
+                            location=listing.location,
                         )
-                        if ending_soon or (
-                            listing.ends_at is None and listing.deal_score >= profile.min_score_for_alert
-                        ):
-                            alert_queue.append((listing, score_info, ending_soon))
-                    elif listing.deal_score >= profile.min_score_for_alert:
-                        alert_queue.append((listing, score_info, False))
-
-                if alert_queue:
-                    ai_decisions = gatekeeper.evaluate_batch(
-                        profile_name=profile.name,
-                        category=profile.category,
-                        candidates=[
-                            {
-                                "id": l.external_id,
-                                "platform": l.platform,
-                                "title": l.title,
-                                "price": l.price,
-                                "effective_price": l.effective_price,
-                                "description": l.description_short,
-                                "score": l.deal_score,
-                                "location": l.location,
-                                "is_foreign": False,
-                                "is_japan": is_japan_profile,
-                            }
-                            for l, _, _ in alert_queue
-                        ],
+                        if m is not None:
+                            wl_candidates.append((listing, m, None))
+                    _process_wishlist_queue(
+                        profile=profile,
+                        notifier=notifier,
+                        gatekeeper=gatekeeper,
+                        wishlist_queue=wl_candidates,
+                        dismiss_on_reject=True,
                     )
+                else:
+                    # --- FALL B: Normale AT/EU/Auktion/Japan Profile + PASSIVER Wishlist-Sniper! ---
+                    alert_queue: list[tuple[Listing, object, bool]] = []
+                    passive_wishlist_queue: list[tuple[Listing, WishlistMatch, float | None]] = []
 
-                    for listing, score_info, ending_soon in alert_queue:
-                        decision = ai_decisions.get(listing.external_id)
-                        if decision and not decision.keep:
-                            listing.status = "dismissed"
-                            logger.info(
-                                "KI-Gatekeeper aussortiert | '%s' (%.2f €) | Grund: %s",
-                                listing.title[:65],
-                                listing.price,
-                                decision.reason or "unpassend",
+                    for listing, score_info in newly_created:
+                        # Passiv-Sniper prueft JEDES neue Inserat (auch unter Score 70!) gegen app/wishlist.json!
+                        if not is_japan_profile:
+                            check_price = (
+                                listing.effective_price
+                                if (listing.is_auction and listing.effective_price is not None)
+                                else listing.price
                             )
-                            continue
+                            wl_m = match_wishlist_listing(
+                                title=listing.title,
+                                description_short=listing.description_short,
+                                price=check_price,
+                                platform=listing.platform,
+                                location=listing.location,
+                            )
+                            if wl_m is not None:
+                                passive_wishlist_queue.append((listing, wl_m, None))
 
-                        ai_note = decision.reason if decision else None
-                        tr_title = decision.translated_title if decision else None
-                        is_hot = bool(decision and decision.keep and decision.super_hot)
-                        hot_pitch = decision.super_hot_pitch if is_hot else None
+                        if listing.is_auction:
+                            ending_soon = _is_auction_ending_soon(
+                                listing.ends_at, now, settings.auction_alert_minutes_before_end
+                            )
+                            if ending_soon or (
+                                listing.ends_at is None and listing.deal_score >= profile.min_score_for_alert
+                            ):
+                                alert_queue.append((listing, score_info, ending_soon))
+                        elif listing.deal_score >= profile.min_score_for_alert:
+                            alert_queue.append((listing, score_info, False))
 
-                        if is_japan_profile and tr_title:
-                            prev_desc = listing.description_short or ""
-                            if not prev_desc.startswith("DE: "):
-                                listing.description_short = (
-                                    f"DE: {tr_title} | {prev_desc}" if prev_desc else f"DE: {tr_title}"
-                                )[:1000]
+                    if alert_queue:
+                        ai_decisions = gatekeeper.evaluate_batch(
+                            profile_name=profile.name,
+                            category=profile.category,
+                            candidates=[
+                                {
+                                    "id": l.external_id,
+                                    "platform": l.platform,
+                                    "title": l.title,
+                                    "price": l.price,
+                                    "effective_price": l.effective_price,
+                                    "description": l.description_short,
+                                    "score": l.deal_score,
+                                    "location": l.location,
+                                    "is_foreign": False,
+                                    "is_japan": is_japan_profile,
+                                }
+                                for l, _, _ in alert_queue
+                            ],
+                        )
 
-                        if is_hot:
-                            logger.info(
-                                "🚨 GEMINI SUPER-HOT | '%s' (%.2f €) | %s",
-                                (tr_title or listing.title)[:65],
-                                listing.effective_price if listing.effective_price else listing.price,
-                                hot_pitch or ai_note or "Top-Schnapper",
-                            )
+                        for listing, score_info, ending_soon in alert_queue:
+                            decision = ai_decisions.get(listing.external_id)
+                            if decision and not decision.keep:
+                                listing.status = "dismissed"
+                                logger.info(
+                                    "KI-Gatekeeper aussortiert | '%s' (%.2f €) | Grund: %s",
+                                    listing.title[:65],
+                                    listing.price,
+                                    decision.reason or "unpassend",
+                                )
+                                continue
 
-                        if is_japan_profile:
-                            msg_id = notifier.notify_japan_deal(
-                                profile,
-                                listing,
-                                score_info,
-                                ai_note=ai_note,
-                                translated_title=tr_title,
-                                is_super_hot=is_hot,
-                                super_hot_pitch=hot_pitch,
-                            )
-                        elif listing.is_auction:
-                            msg_id = notifier.notify_auction_alert(
-                                profile,
-                                listing,
-                                score_info,
-                                is_ending_soon=ending_soon,
-                                ai_note=ai_note,
-                                is_super_hot=is_hot,
-                                super_hot_pitch=hot_pitch,
-                            )
-                        else:
-                            msg_id = notifier.notify_new_deal(
-                                profile,
-                                listing,
-                                score_info,
-                                ai_note=ai_note,
-                                is_super_hot=is_hot,
-                                super_hot_pitch=hot_pitch,
-                            )
-                        if msg_id:
-                            listing.discord_message_id = msg_id
+                            ai_note = decision.reason if decision else None
+                            tr_title = decision.translated_title if decision else None
+                            is_hot = bool(decision and decision.keep and decision.super_hot)
+                            hot_pitch = decision.super_hot_pitch if is_hot else None
+
+                            if is_japan_profile and tr_title:
+                                prev_desc = listing.description_short or ""
+                                if not prev_desc.startswith("DE: "):
+                                    listing.description_short = (
+                                        f"DE: {tr_title} | {prev_desc}" if prev_desc else f"DE: {tr_title}"
+                                    )[:1000]
+
+                            if is_hot:
+                                logger.info(
+                                    "🚨 GEMINI SUPER-HOT (-> TOP_DEALS) | '%s' (%.2f €) | %s",
+                                    (tr_title or listing.title)[:65],
+                                    listing.effective_price if listing.effective_price else listing.price,
+                                    hot_pitch or ai_note or "Top-Schnapper",
+                                )
+
+                            if is_japan_profile:
+                                msg_id = notifier.notify_japan_deal(
+                                    profile,
+                                    listing,
+                                    score_info,
+                                    ai_note=ai_note,
+                                    translated_title=tr_title,
+                                    is_super_hot=is_hot,
+                                    super_hot_pitch=hot_pitch,
+                                )
+                            elif listing.is_auction:
+                                msg_id = notifier.notify_auction_alert(
+                                    profile,
+                                    listing,
+                                    score_info,
+                                    is_ending_soon=ending_soon,
+                                    ai_note=ai_note,
+                                    is_super_hot=is_hot,
+                                    super_hot_pitch=hot_pitch,
+                                )
+                            else:
+                                msg_id = notifier.notify_new_deal(
+                                    profile,
+                                    listing,
+                                    score_info,
+                                    ai_note=ai_note,
+                                    is_super_hot=is_hot,
+                                    super_hot_pitch=hot_pitch,
+                                )
+                            if msg_id:
+                                listing.discord_message_id = msg_id
+
+                    # Passiv-Wishlist-Treffer (nur fuer nicht aussortierte Inserate!)
+                    active_wl_queue = [
+                        (l, m, op) for l, m, op in passive_wishlist_queue if l.status != "dismissed"
+                    ]
+                    if active_wl_queue:
+                        _process_wishlist_queue(
+                            profile=profile,
+                            notifier=notifier,
+                            gatekeeper=gatekeeper,
+                            wishlist_queue=active_wl_queue,
+                            dismiss_on_reject=False,
+                        )
 
         # Last-Minute-Auktions-Check (nur AT/DE Auktionsplattformen)
         if is_auction_platform and not is_baseline:
@@ -660,7 +824,7 @@ def scan_profile(
 
         if is_baseline:
             ref_price, ref_source = resolve_reference_price(db, profile)
-            if ref_price is not None:
+            if ref_price is not None and not is_wishlist_profile:
                 for listing in db.scalars(select(Listing).where(Listing.profile_id == profile.id)):
                     sp = listing.effective_price if (listing.is_auction and listing.effective_price is not None) else listing.price
                     re_score = calculate_deal_score(
@@ -723,12 +887,11 @@ def run_once(force: bool = False, profile_id: int | None = None) -> list[ScanLog
 
     if gatekeeper.is_active:
         logger.info(
-            "KI-Gatekeeper + Super-Hot + Japan-Uebersetzer aktiv (Modell: %s | Vinted-Laender: %s).",
+            "KI-Gatekeeper + SUPER-HOT (-> TOP_DEALS) + Wishlist-Sniper (-> SUPER_HOT) aktiv (Modell: %s).",
             settings.gemini_model,
-            ",".join(settings.vinted_allowed_countries),
         )
     else:
-        logger.info("KI-Gatekeeper inaktiv (kein GEMINI_API_KEY gesetzt - normale Filter laufen weiter).")
+        logger.info("KI-Gatekeeper inaktiv (kein GEMINI_API_KEY gesetzt - lokale Filter laufen weiter).")
 
     with SessionLocal() as db:
         stmt = select(SearchProfile).where(SearchProfile.is_active.is_(True))

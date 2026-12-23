@@ -57,7 +57,6 @@ CATEGORY_RULES: dict[str, str] = {
         "Gesucht: Interessante Liquidierungs-/Insolvenz-/Behörden-Lose (IT, Mini-PCs, Laptops, Gaming, Werkzeug, Restposten-Konvolute) mit echtem Wert oder Flipping-Potenzial bezogen auf den Effektivpreis. "
         "ABLEHNEN: Offensichtlicher Schrott, Defektware, leere Kartons/Paletten, wertloser Kleinmüll."
     ),
-    # --- JAPAN (ZenMarket) ---
     "japan_consoles": (
         "Gesucht (JAPAN IMPORT): NUR funktionierende Nintendo Handhelds VOR der Switch "
         "(3DS, 3DS LL/XL, New 3DS, New 3DS LL/XL, 2DS, New 2DS LL/XL, DS, DS Lite, DSi/LL, GB/GBC/GBA/GBA SP/GameBoy Micro), "
@@ -99,6 +98,12 @@ class AIDecision:
     translated_title: str | None = None
 
 
+@dataclass
+class WishlistVerification:
+    confirmed: bool
+    note: str | None = None
+
+
 def _extract_json_payload(raw_text: str) -> Any:
     text = (raw_text or "").strip()
     if text.startswith("```"):
@@ -109,11 +114,7 @@ def _extract_json_payload(raw_text: str) -> Any:
 
 class AIGatekeeper:
     """
-    Zweistufiger KI-Tuersteher, Japan-Uebersetzer & ULTRA-STRENGER SUPER-HOT Kurator:
-    - Normale AT-Inserate: Fail-Open fuer `keep`, Fail-Closed fuer `super_hot`.
-    - Auslands-Vinted (`is_foreign=True`): STRIKT Fail-Closed!
-    - Japan (`japan_*`): Uebersetzt Titel/Zustand ins Deutsche, prueft japanische Fallen (Junk/Yellowing/OVP)
-      und bewertet `super_hot` strikt anhand des realen AT-Sammelpaket-Endpreises (`effective_price_eur`).
+    Zweistufiger KI-Tuersteher, Japan-Uebersetzer, SUPER-HOT Kurator & Wishlist-Sniper-Pruefer.
     """
 
     def __init__(self, timeout_sec: float = 22.0, max_batch_size: int = 12):
@@ -125,6 +126,156 @@ class AIGatekeeper:
     @property
     def is_active(self) -> bool:
         return self.settings.has_ai_gatekeeper and not self._disabled_for_run
+
+    def _post_gemini(self, prompt: str, max_tokens: int = 2048) -> tuple[Any | None, str]:
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.1,
+                "maxOutputTokens": max_tokens,
+                "responseMimeType": "application/json",
+            },
+        }
+        models_to_try: list[str] = [self.settings.gemini_model]
+        for fb in FALLBACK_MODELS:
+            if fb not in models_to_try:
+                models_to_try.append(fb)
+
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": self.settings.gemini_api_key or "",
+        }
+        resp_json: dict[str, Any] | None = None
+        used_model = self.settings.gemini_model
+
+        try:
+            with httpx.Client(timeout=self.timeout_sec) as client:
+                for model_name in models_to_try:
+                    url = f"{GEMINI_API_BASE}/{model_name}:generateContent"
+                    resp = client.post(url, headers=headers, json=payload)
+                    if resp.status_code == 200:
+                        resp_json = resp.json()
+                        used_model = model_name
+                        break
+                    if resp.status_code == 404:
+                        continue
+                    if resp.status_code == 429:
+                        logger.warning("Gemini API Rate-Limit (429) erreicht - KI-Gatekeeper pausiert fuer diesen Lauf.")
+                        self._disabled_for_run = True
+                        return None, model_name
+                    if resp.status_code in (401, 403):
+                        logger.error("Gemini API-Key ungueltig/abgelehnt (HTTP %s).", resp.status_code)
+                        self._disabled_for_run = True
+                        return None, model_name
+                    logger.warning("Gemini API HTTP %s (%s).", resp.status_code, model_name)
+                    return None, model_name
+        except httpx.HTTPError as exc:
+            logger.warning("Gemini API Netzwerkfehler (%s).", exc)
+            return None, used_model
+
+        if not resp_json:
+            return None, used_model
+
+        try:
+            parts = resp_json["candidates"][0]["content"]["parts"]
+            raw_text = "".join(str(p.get("text") or "") for p in parts)
+            parsed = _extract_json_payload(raw_text)
+            if isinstance(parsed, dict):
+                for v in parsed.values():
+                    if isinstance(v, list):
+                        parsed = v
+                        break
+            if isinstance(parsed, list):
+                return parsed, used_model
+        except Exception as exc:
+            logger.warning("Gemini JSON-Parse fehlgeschlagen (%s).", exc)
+        return None, used_model
+
+    def verify_wishlist_matches(
+        self,
+        candidates: Sequence[dict[str, Any]],
+    ) -> dict[str, WishlistVerification]:
+        """
+        EXTREM STRENGER VIP-Check fuer den #sofort-kaufen Wishlist-Sniper (Fail-Closed wenn Gemini aktiv!).
+        Verhindert Lockpreise ("1€ VB"), Einzelstaffeln statt Komplettbox, DVDs statt Blu-ray/4K,
+        lose Module statt CIB, Repros/Bootlegs und fremdsprachige Importe.
+        """
+        if not candidates:
+            return {}
+
+        if not self.is_active:
+            # Ohne API-Key greift der harte lokale Vorfilter allein
+            return {
+                str(c["id"]): WishlistVerification(confirmed=True, note="Lokaler Sniper-Check (kein Gemini-Key)")
+                for c in candidates
+            }
+
+        results: dict[str, WishlistVerification] = {
+            str(c["id"]): WishlistVerification(confirmed=False, note="Nicht von Gemini bestaetigt")
+            for c in candidates
+        }
+
+        for start in range(0, len(candidates), self.max_batch_size):
+            chunk = list(candidates[start : start + self.max_batch_size])
+            compact = [
+                {
+                    "id": str(c["id"]),
+                    "wishlist_target": c["wishlist_title"],
+                    "required_criteria": c["criteria"],
+                    "brutal_limit_eur": c["limit_eur"],
+                    "listing_title": str(c["title"] or "")[:200],
+                    "listing_price_eur": c["price"],
+                    "listing_desc": str(c.get("description") or "")[:300],
+                    "platform": c.get("platform"),
+                    "location": c.get("location"),
+                }
+                for c in chunk
+            ]
+            prompt = (
+                "Du bist der GNADENLOS STRENGE VIP-Wishlist-Sniper fuer ein oesterreichisches Deal-Radar.\n"
+                "Jedes bestaetigte Inserat loest einen sofortigen Handy-Alarm aus. Falschalarme sind absolut tabu!\n"
+                "Pruefe fuer JEDES Inserat, ob es WIRKLICH das exakte `wishlist_target` gemaess `required_criteria` ist:\n"
+                "- ABLEHNEN (`confirmed: false`), wenn:\n"
+                "  1) Einzelstaffel statt Komplettbox (z. B. nur Staffel 1 oder 1-3 statt alle Staffeln).\n"
+                "  2) Falsches Format (DVD statt Blu-ray/4K; normale Blu-ray statt 4K UHD bei 4K-Only-Filmen; Buch/Manga/Poster/Figur statt Film/Spiel).\n"
+                "  3) Falsche Konsole / Remake (z. B. PS4 statt PS3, Switch statt DS, 2012-Remake statt PS2 2005).\n"
+                "  4) Loses Modul ohne Huelle/OVP (bei CIB-Spielen), leere Huelle ohne Spiel/Disc, defekt/Bastler/stark zerkratzt.\n"
+                "  5) Offensichtlicher Lockpreis / Platzhalter (z. B. '1 €' oder '5 €' bei einer Liste von 20 Spielen/Filmen mit Einzelpreisen).\n"
+                "  6) Repro/Fake/Bootleg oder offensichtlich fremdsprachige Ausgabe ohne Deutsch (FR/IT/ES/UK-Import ohne DE-Ton).\n"
+                "- BESTAETIGEN (`confirmed: true`) NUR, wenn alles sauber passt und der Preis ein echtes brutales Schnaeppchen ist!\n\n"
+                "Antworte AUSSCHLIESSLICH als JSON-Array:\n"
+                '[{"id": "<id>", "confirmed": true, "note": "Knappe 1-Zeilen-Einschaetzung (max 16 Woerter)"}]\n\n'
+                f"Kandidaten:\n{json.dumps(compact, ensure_ascii=False)}"
+            )
+            parsed, used_model = self._post_gemini(prompt, max_tokens=1500)
+            if not parsed:
+                break
+
+            ok_n = 0
+            rej_n = 0
+            for entry in parsed:
+                if not isinstance(entry, dict) or "id" not in entry:
+                    continue
+                eid = str(entry["id"])
+                conf = bool(entry.get("confirmed", False))
+                note = str(entry.get("note") or "").strip()[:180] or None
+                results[eid] = WishlistVerification(confirmed=conf, note=note)
+                if conf:
+                    ok_n += 1
+                else:
+                    rej_n += 1
+
+            logger.info(
+                "Wishlist-Sniper Verifier (%s) | geprueft: %d -> BESTAETIGT: %d, abgelehnt: %d",
+                used_model,
+                len(chunk),
+                ok_n,
+                rej_n,
+            )
+            if self._disabled_for_run:
+                break
+
+        return results
 
     def evaluate_batch(
         self,
@@ -209,7 +360,7 @@ class AIGatekeeper:
                 "stark vergilbtem Screen (画面黄ばみ/液晶ヤケ stark), leere OVP (箱のみ/空箱), Fake/Reshell, falsche Konsole (Switch/PS2-5/Xbox/Wii), "
                 "oder voellig ueberteuerten Mondpreisen (z. B. 500+ € fuer einen normalen 2DS/3DS).\n"
                 "3) Uebersetzung: Fuer JEDES Inserat mit `keep: true` schreibe in `translated_title` eine glasklare, knappe DEUTSCHE Uebersetzung "
-                "(max. 90 Zeichen, z. B. 'New 3DS LL Metallic Black (geprüft, sehr guter Zustand)' oder 'Club Nintendo Mario GameCube Controller OVP').\n"
+                "(max. 90 Zeichen).\n"
                 "4) `super_hot: true` bei Japan NUR fuer echte Sammler-Goldstuecke / Limited Editions / Club Nintendo Raritaeten, die selbst inkl. "
                 "Import (`effective_price_eur`) noch ~40-50%+ unter dem EU-Marktpreis liegen!\n"
             )
@@ -230,7 +381,7 @@ class AIGatekeeper:
             "Bastler/Defekt, gewerblicher Reparatur-Werbung oder fachfremdem Beifang laut Kategorie-Regeln.\n"
             f"{foreign_block}{japan_block}\n"
             "=== ULTRA-STRENGE REGELN FUER `super_hot` (EXTREM SELTEN!) ===\n"
-            "Der Kanal #super-hot ist ein VIP-Sofort-Alarm. 95% bis 99% aller gueltigen Deals muessen `super_hot: false` bekommen!\n"
+            "95% bis 99% aller gueltigen Deals muessen `super_hot: false` bekommen!\n"
             "Setze `super_hot: true` NUR wenn gleichzeitig: `keep` ist `true`, KEIN Haken/Defekt/Zweifel, UND der Effektivpreis liegt "
             "MASSIV unter dem realen EU-Marktwert (~45-50%+ Ersparnis oder >45 € sicherer Sammler-/Flipping-Vorteil).\n\n"
             "Antworte AUSSCHLIESSLICH mit einem JSON-Array im exakten Format:\n"
@@ -247,112 +398,46 @@ class AIGatekeeper:
         chunk: list[dict[str, Any]],
     ) -> dict[str, AIDecision]:
         prompt = self._build_prompt(profile_name, category, chunk)
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "temperature": 0.1,
-                "maxOutputTokens": 2048,
-                "responseMimeType": "application/json",
-            },
-        }
-
-        models_to_try: list[str] = [self.settings.gemini_model]
-        for fb in FALLBACK_MODELS:
-            if fb not in models_to_try:
-                models_to_try.append(fb)
-
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": self.settings.gemini_api_key or "",
-        }
-
-        resp_json: dict[str, Any] | None = None
-        used_model = self.settings.gemini_model
-
-        try:
-            with httpx.Client(timeout=self.timeout_sec) as client:
-                for model_name in models_to_try:
-                    url = f"{GEMINI_API_BASE}/{model_name}:generateContent"
-                    resp = client.post(url, headers=headers, json=payload)
-
-                    if resp.status_code == 200:
-                        resp_json = resp.json()
-                        used_model = model_name
-                        break
-                    if resp.status_code == 404:
-                        logger.debug("Gemini Modell '%s' nicht gefunden (404), versuche Fallback.", model_name)
-                        continue
-                    if resp.status_code == 429:
-                        logger.warning("Gemini API Rate-Limit (429) erreicht - KI-Gatekeeper pausiert fuer diesen Lauf.")
-                        self._disabled_for_run = True
-                        return {}
-                    if resp.status_code in (401, 403):
-                        logger.error("Gemini API-Key ungueltig/abgelehnt (HTTP %s) - KI-Gatekeeper deaktiviert.", resp.status_code)
-                        self._disabled_for_run = True
-                        return {}
-
-                    logger.warning("Gemini API HTTP %s (%s).", resp.status_code, model_name)
-                    return {}
-        except httpx.HTTPError as exc:
-            logger.warning("Gemini API Netzwerkfehler (%s).", exc)
+        parsed, used_model = self._post_gemini(prompt, max_tokens=2048)
+        if not parsed:
             return {}
 
-        if not resp_json:
-            logger.warning("KI-Gatekeeper: Kein Gemini-Modell erreichbar (%s).", ", ".join(models_to_try))
-            return {}
-
-        try:
-            parts = resp_json["candidates"][0]["content"]["parts"]
-            raw_text = "".join(str(p.get("text") or "") for p in parts)
-            parsed = _extract_json_payload(raw_text)
-            if isinstance(parsed, dict):
-                for v in parsed.values():
-                    if isinstance(v, list):
-                        parsed = v
-                        break
-            if not isinstance(parsed, list):
-                logger.warning("Gemini Antwort war kein JSON-Array (%s).", type(parsed).__name__)
-                return {}
-
-            out: dict[str, AIDecision] = {}
-            kept_n = 0
-            dropped_n = 0
-            hot_n = 0
-            for entry in parsed:
-                if not isinstance(entry, dict) or "id" not in entry:
-                    continue
-                eid = str(entry["id"])
-                keep = bool(entry.get("keep", True))
-                is_hot = bool(keep and entry.get("super_hot", False))
-                reason = str(entry.get("reason") or "").strip()[:140] or None
-                pitch = str(entry.get("super_hot_pitch") or "").strip()[:220] or None
-                tr_title = str(entry.get("translated_title") or "").strip()[:120] or None
-                if not is_hot:
-                    pitch = None
-                out[eid] = AIDecision(
-                    keep=keep,
-                    reason=reason,
-                    super_hot=is_hot,
-                    super_hot_pitch=pitch,
-                    translated_title=tr_title,
-                )
-                if keep:
-                    kept_n += 1
-                    if is_hot:
-                        hot_n += 1
-                else:
-                    dropped_n += 1
-
-            logger.info(
-                "KI-Gatekeeper (%s) | '%s' | geprueft: %d -> behalten: %d, aussortiert: %d, SUPER-HOT: %d",
-                used_model,
-                profile_name,
-                len(chunk),
-                kept_n,
-                dropped_n,
-                hot_n,
+        out: dict[str, AIDecision] = {}
+        kept_n = 0
+        dropped_n = 0
+        hot_n = 0
+        for entry in parsed:
+            if not isinstance(entry, dict) or "id" not in entry:
+                continue
+            eid = str(entry["id"])
+            keep = bool(entry.get("keep", True))
+            is_hot = bool(keep and entry.get("super_hot", False))
+            reason = str(entry.get("reason") or "").strip()[:140] or None
+            pitch = str(entry.get("super_hot_pitch") or "").strip()[:220] or None
+            tr_title = str(entry.get("translated_title") or "").strip()[:120] or None
+            if not is_hot:
+                pitch = None
+            out[eid] = AIDecision(
+                keep=keep,
+                reason=reason,
+                super_hot=is_hot,
+                super_hot_pitch=pitch,
+                translated_title=tr_title,
             )
-            return out
-        except Exception as exc:
-            logger.warning("Gemini Antwort konnte nicht geparst werden (%s).", exc)
-            return {}
+            if keep:
+                kept_n += 1
+                if is_hot:
+                    hot_n += 1
+            else:
+                dropped_n += 1
+
+        logger.info(
+            "KI-Gatekeeper (%s) | '%s' | geprueft: %d -> behalten: %d, aussortiert: %d, SUPER-HOT: %d",
+            used_model,
+            profile_name,
+            len(chunk),
+            kept_n,
+            dropped_n,
+            hot_n,
+        )
+        return out

@@ -100,22 +100,20 @@ PC_UPGRADE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# ==============================================================================
-# Japan (ZenMarket: Yahoo! Auctions, Mercari & Flea) Fallen- & Fokus-Filter
-# ==============================================================================
+# Japan (ZenMarket) Fallen- & Fokus-Filter (inkl. Bonus-Fix fuer Akkupacks & Kabel-Grosspackungen!)
 JAPAN_JUNK_RE = re.compile(
     r"(ジャンク|部品取り|パーツ取り|動作未確認|通電不可|通電未確認|起動不可|不動品|故障|"
     r"液晶割れ|画面割れ|ヒンジ割れ|破損|訳あり|訳アリ|難あり|難アリ|"
     r"箱のみ|空箱|空き箱|外箱のみ|内箱のみ|説明書のみ|ケースのみ|ソフトのみなし|"
     r"修理代行|修理依頼|リペア|"
-    r"リチウム電池|大容量.*バッテリー|交換用バッテリー|互換バッテリー|"
+    r"リチウム電池|バッテリーパック|交換用バッテリー|互換バッテリー|spr-003|ctr-003|ktr-003|"
+    r"充電ケーブル|usbタイプ.*本セット|\d+本セット.*ケーブル|"
     r"保護フィルム|ガラスフィルム|液晶フィルム|スキンシール|デコシール|"
     r"シリコンカバー|クリアカバー|ハードカバー|保護カバー|アルミケース|"
-    r"タッチペンのみ|充電ケーブルのみ|変換アダプタ|互換品|社外品|非純正)",
+    r"タッチペンのみ|変換アダプタ|互換品|社外品|非純正)",
     re.IGNORECASE,
 )
 
-# Nicht gesuchte Konsolen fuer japan_consoles & japan_exclusives (Fokus: Nintendo Handhelds vor Switch + GameCube + PS Vita)
 JAPAN_UNWANTED_CONSOLE_RE = re.compile(
     r"(nintendo\s*switch|ニンテンドースイッチ|スイッチライト|switch\s*lite|switch\s*oled|スイッチ有機|"
     r"ps5|ps4|ps3|ps2|ps1|playstation\s*[1-5]|プレイステーション[1-5]|プレステ[1-5]|"
@@ -152,9 +150,6 @@ JAPAN_TECH_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 
-# ==============================================================================
-# Sprach- & Herkunfts-Erkennung fuer Vinted (AT vs. FR / IT / ES / NL / PL)
-# ==============================================================================
 FRENCH_RE = re.compile(
     r"\b("
     r"carte|cartes|jeu|jeux|boîte|boite|boitier|boîtier|neuf|neuve|état|etat|très|tres|"
@@ -177,7 +172,7 @@ ITALIAN_RE = re.compile(
     r"originale|funzionante|vendo|vendesi|ottimo|ottime|ottima|condizioni|stato|senza|"
     r"italiano|italiana|edizione|limitata|caricabatterie|caricatore|cavo|sigillato|sigillata|"
     r"perfetto|perfetta|dorate|dorata|libri|libro|fumetti|fumetto|volume|volumi|collezione|"
-    r"stagione|cofanetto|pellicola|nero|bianco|rosso|blu|verde|giallo|grigio|cartuccia|"
+    r"stagione|cofanetto|pellicola|nero|bianco|rosso|blu(?!\s*-?\s*ray)|verde|giallo|grigio|cartuccia|"
     r"smeraldo|platino|zaffiro|rubino|spada|scudo|scarlatto|violetto|leggende|bustina|gradata|"
     r"come\s+nuovo|buone\s+condizioni"
     r")\b",
@@ -218,7 +213,7 @@ GERMAN_RE = re.compile(
     r"einwandfrei|ohne|mit|und|oder|für|fuer|stück|stueck|neu|versand|abholung|inkl|inklusive|"
     r"tasche|zubehör|zubehoer|schwarz|weiß|weiss|rot|blau|grün|gruen|gelb|grau|silber|"
     r"smaragd|platin|feuerrot|blattgrün|kristall|karmesin|purpur|schwert|schild|rubin|saphir|"
-    r"sonne|mond|staffel|sehr\s+gut|gut\s+erhalten|wie\s+neu|kaum|wenig|selten|stift|"
+    r"sonne|mond|staffel|staffeln|komplettbox|gesamtausgabe|trilogie|filme|alle|der|die|das|sehr\s+gut|gut\s+erhalten|wie\s+neu|kaum|wenig|selten|stift|"
     r"speicherkarte|modul|module|originalverpackung|kabel|netzteil|getestet|top\s+zustand"
     r")\b",
     re.IGNORECASE,
@@ -356,15 +351,12 @@ def matches_japan_relevance(category: str, title: str, description_short: str | 
     cat = (category or "").lower()
     hay = f"{title or ''} {description_short or ''}"
 
-    # 1) Harte japanische Fallen (Junk, Batterien, Schutzfolien, leere Kartons) sofort raus!
     if JAPAN_JUNK_RE.search(hay):
         return False
 
-    # 2) Club Nintendo darf alles von Club Nintendo sein (Controller, Soundtracks, Figuren, Hüllen, etc.)
     if cat == "japan_club_nintendo":
         return bool(JAPAN_CLUB_NINTENDO_RE.search(hay))
 
-    # 3) Nicht gesuchte Konsolen (Switch, PS1-5, Xbox, Wii, N64, SNES...) hart blocken
     if JAPAN_UNWANTED_CONSOLE_RE.search(hay) and not JAPAN_TARGET_HARDWARE_RE.search(title or ""):
         return False
 
@@ -390,6 +382,8 @@ def matches_profile_relevance(
     cat = (category or "").lower()
     haystack = f"{title} {description_short or ''}"
 
+    if cat == "wishlist":
+        return True
     if cat.startswith("japan_"):
         return matches_japan_relevance(cat, title, description_short)
 

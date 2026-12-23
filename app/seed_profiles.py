@@ -46,6 +46,10 @@ JAPAN_BASE_EXCLUDES: list[str] = [
     "シリコンカバー", "互換品", "社外品", "修理",
 ]
 
+WISHLIST_BASE_EXCLUDES: list[str] = [
+    "defekt", "bastler", "repro", "fake", "bootleg", "leere hülle", "nur hülle", "ohne spiel", "ohne disc",
+]
+
 BASE_PROFILES = [
     # --- POKEMON (AT/EU) ---
     {
@@ -295,9 +299,7 @@ BASE_PROFILES = [
         "scan_interval_min": 30,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_AUCTIONS",
     },
-    # ==========================================================================
-    # --- JAPAN IMPORT (ZenMarket: Yahoo! Auctions + Mercari + Yahoo Flea) ---
-    # ==========================================================================
+    # --- JAPAN IMPORT (ZenMarket) ---
     {
         "name": "JP Consoles: 3DS / 2DS Familie (inkl. New 3DS LL & 2DS LL)",
         "category": "japan_consoles",
@@ -393,6 +395,76 @@ BASE_PROFILES = [
         "max_price": 320.0,
         "scan_interval_min": 20,
         "discord_webhook_env_key": "DISCORD_WEBHOOK_JAPAN_EXCLUSIVES",
+    },
+    # ==========================================================================
+    # --- WISHLIST SNIPER (Routet EXKLUSIV in DISCORD_WEBHOOK_SUPER_HOT!) ---
+    # ==========================================================================
+    {
+        "name": "Wishlist Sniper: Serien Komplettboxen (Blu-ray & 4K)",
+        "category": "wishlist",
+        "platforms": ["willhaben"],
+        "keywords": (
+            "game of thrones komplettbox,breaking bad komplettbox,better call saul komplettbox,"
+            "sopranos komplettbox,peaky blinders komplettbox,dexter komplettbox,vikings komplettbox,"
+            "sherlock komplettbox,hannibal blu-ray,suits komplettbox,chernobyl blu-ray,"
+            "the boys blu-ray,attack on titan blu-ray,death note blu-ray,"
+            "fullmetal alchemist blu-ray,steins gate blu-ray"
+        ),
+        "exclude_keywords": WISHLIST_BASE_EXCLUDES,
+        "min_price": 4.0,
+        "max_price": 75.0,
+        "scan_interval_min": 20,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_SUPER_HOT",
+    },
+    {
+        "name": "Wishlist Sniper: DVD-Sitcoms & 4K Film-Boxen",
+        "category": "wishlist",
+        "platforms": ["willhaben"],
+        "keywords": (
+            "how i met your mother komplettbox,scrubs komplettbox,the office komplettbox,"
+            "modern family komplettbox,herr der ringe 4k,dark knight trilogie 4k,der pate 4k,"
+            "dune 4k,matrix trilogie 4k,zurück in die zukunft 4k,sieben 4k,fight club 4k,"
+            "interstellar 4k,inception 4k,blade runner 2049 4k,oppenheimer 4k,oldboy 4k,shining 4k"
+        ),
+        "exclude_keywords": WISHLIST_BASE_EXCLUDES,
+        "min_price": 3.0,
+        "max_price": 26.0,
+        "scan_interval_min": 25,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_SUPER_HOT",
+    },
+    {
+        "name": "Wishlist Sniper: PS2, PS3 & DS/3DS Grails",
+        "category": "wishlist",
+        "platforms": ["willhaben"],
+        "keywords": (
+            "need for speed ps2,gta san andreas ps2,god of war ps2,ratchet clank ps2,"
+            "jak daxter ps2,shadow of the colossus ps2,last of us ps3,fallout new vegas ps3,"
+            "oblivion ps3,mass effect trilogie ps3,bioshock ps3,metal gear solid 4 ps3,"
+            "dead space ps3,professor layton ds,phoenix wright ds,hotel dusk ds,ghost trick ds,"
+            "zelda phantom hourglass,zelda spirit tracks,zelda ocarina of time 3d,"
+            "zelda majoras mask 3d,pokemon erkundungsteam himmel,pokemon ranger ds"
+        ),
+        "exclude_keywords": WISHLIST_BASE_EXCLUDES,
+        "min_price": 2.0,
+        "max_price": 72.0,
+        "scan_interval_min": 20,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_SUPER_HOT",
+    },
+    {
+        "name": "Wishlist Sniper: Vinted AT Grails",
+        "category": "wishlist",
+        "platforms": ["vinted"],
+        "keywords": (
+            "game of thrones komplettbox,breaking bad komplettbox,better call saul blu-ray,"
+            "herr der ringe 4k,professor layton ds,phoenix wright ds,ghost trick ds,"
+            "zelda spirit tracks,zelda majoras mask 3d,shadow of the colossus ps2,"
+            "pokemon heartgold,pokemon soulsilver,pokemon platin,pokemon schwarz 2,pokemon weiss 2"
+        ),
+        "exclude_keywords": WISHLIST_BASE_EXCLUDES,
+        "min_price": 3.0,
+        "max_price": 72.0,
+        "scan_interval_min": 25,
+        "discord_webhook_env_key": "DISCORD_WEBHOOK_SUPER_HOT",
     },
 ]
 

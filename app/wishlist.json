@@ -1,0 +1,2015 @@
+{
+  "version": 1,
+  "description": "Brutale Sofort-Kaufen Wishlist fuer at-deal-radar -> routet exklusiv nach DISCORD_WEBHOOK_SUPER_HOT.",
+  "global_excludes": [
+    "repro",
+    "fake",
+    "bootleg",
+    "nachdruck",
+    "fälschung",
+    "faelschung",
+    "kopie",
+    "leere hülle",
+    "leere huelle",
+    "nur hülle",
+    "nur huelle",
+    "nur verpackung",
+    "nur ovp",
+    "ohne spiel",
+    "ohne disc",
+    "ohne cd",
+    "ohne modul",
+    "leerkarton",
+    "defekt",
+    "bastler",
+    "stark zerkratzt",
+    "ungetestet",
+    "kaputt",
+    "tausch",
+    "tausche",
+    "suche",
+    "gesucht",
+    "ankauf",
+    "pro stück",
+    "pro stueck",
+    "je stück",
+    "je stueck",
+    "preisliste",
+    "ab 1 €",
+    "ab 1€",
+    "macht angebote",
+    "macht mir angebote",
+    "symbolpreis",
+    "poster",
+    "t-shirt",
+    "shirt",
+    "tasse",
+    "figur",
+    "funko",
+    "plüsch",
+    "kalender"
+  ],
+  "bootleg_blocklist": [
+    "mindhunter",
+    "dark staffel",
+    "dark komplettbox",
+    "dark blu-ray"
+  ],
+  "already_owned": {
+    "ps3": [
+      "uncharted 1",
+      "uncharted 2",
+      "uncharted 3",
+      "gta iv",
+      "gta 4",
+      "red dead redemption",
+      "skyrim"
+    ],
+    "ps4": [
+      "fifa 17",
+      "fifa 18"
+    ],
+    "ps2": [
+      "prince of persia"
+    ],
+    "pokemon_cib": [
+      "perl",
+      "pearl",
+      "weiße edition",
+      "weisse edition",
+      "white",
+      "omega rubin",
+      "omega ruby",
+      "alpha saphir",
+      "alpha sapphire",
+      "pokemon x",
+      "pokemon y",
+      "sonne",
+      "sun",
+      "mond",
+      "moon",
+      "ultrasonne",
+      "ultra sun",
+      "ultramond",
+      "ultra moon",
+      "finsternis über almia",
+      "shadows of almia",
+      "spuren des lichts",
+      "guardian signs",
+      "team blau",
+      "blue rescue team",
+      "super mystery dungeon"
+    ]
+  },
+  "items": [
+    {
+      "id": "ser_got",
+      "title": "Game of Thrones – Komplettbox (S1–S8)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 20.0,
+      "max_price_4k": 55.0,
+      "market_ref": "Blu-ray ~60 € / 4K ~150 €",
+      "match_phrases": [
+        "game of thrones",
+        "got komplettbox"
+      ],
+      "exclude_any": [
+        "house of the dragon",
+        "buch",
+        "bücher",
+        "roman",
+        "brettspiel",
+        "monopoly",
+        "einzelstaffel"
+      ],
+      "criteria": "4K UHD (≤ 55 €) oder Blu-ray (≤ 20 €), DE-Release, Komplettbox S1–S8 (keine DVD, keine Einzelstaffel)"
+    },
+    {
+      "id": "ser_aot",
+      "title": "Attack on Titan – Gesamtausgabe (S1–S4)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 70.0,
+      "market_ref": "~160–220 €",
+      "match_phrases": [
+        "attack on titan",
+        "shingeki no kyojin"
+      ],
+      "exclude_any": [
+        "manga",
+        "band",
+        "bände",
+        "schuber manga",
+        "comic",
+        "ps4",
+        "switch",
+        "game"
+      ],
+      "criteria": "Blu-ray DE (Crunchyroll/KAZÉ), S1–S4 komplett (≤ 70 €) oder komplettes Blu-ray-Staffelpaket"
+    },
+    {
+      "id": "ser_bb",
+      "title": "Breaking Bad – Komplettbox",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 14.0,
+      "market_ref": "~30–40 €",
+      "match_phrases": [
+        "breaking bad"
+      ],
+      "exclude_any": [
+        "el camino",
+        "buch"
+      ],
+      "criteria": "Blu-ray DE, Komplettbox (alle Staffeln, keine DVD)"
+    },
+    {
+      "id": "ser_bcs",
+      "title": "Better Call Saul – Komplettbox (S1–S6)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 28.0,
+      "market_ref": "~65–95 €",
+      "match_phrases": [
+        "better call saul"
+      ],
+      "exclude_any": [],
+      "criteria": "Blu-ray DE, Komplettbox S1–S6 (keine DVD, keine Einzelstaffel)"
+    },
+    {
+      "id": "ser_hannibal",
+      "title": "Hannibal – Komplettbox (S1–S3, Uncut)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 12.0,
+      "market_ref": "~25–35 €",
+      "match_phrases": [
+        "hannibal"
+      ],
+      "exclude_any": [
+        "rising",
+        "roter drache",
+        "schweigen der lämmer",
+        "buch",
+        "thomas harris",
+        "anthony hopkins"
+      ],
+      "criteria": "Blu-ray DE, Serie S1–S3 Komplettbox FSK 18 Uncut (nicht der Film)"
+    },
+    {
+      "id": "ser_suits",
+      "title": "Suits – Komplettbox (Blu-ray)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 15.0,
+      "market_ref": "~35–50 €",
+      "match_phrases": [
+        "suits"
+      ],
+      "exclude_any": [
+        "swimsuit",
+        "bodysuit",
+        "tracksuit",
+        "jumpsuit",
+        "mobile suit",
+        "gundam",
+        "anzug"
+      ],
+      "criteria": "Blu-ray DE, Serie Komplettbox (keine DVD)"
+    },
+    {
+      "id": "ser_sopranos",
+      "title": "Die Sopranos – Komplettbox (S1–S6)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 20.0,
+      "market_ref": "~45–65 €",
+      "match_phrases": [
+        "sopranos"
+      ],
+      "exclude_any": [
+        "many saints",
+        "kochbuch",
+        "buch",
+        "ps2"
+      ],
+      "criteria": "Blu-ray DE, Komplettbox S1–S6 (keine DVD)"
+    },
+    {
+      "id": "ser_peaky",
+      "title": "Peaky Blinders – Komplettbox (S1–S6)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 18.0,
+      "max_price_4k": 30.0,
+      "market_ref": "~40–55 €",
+      "match_phrases": [
+        "peaky blinders"
+      ],
+      "exclude_any": [
+        "mütze",
+        "cap",
+        "kappe",
+        "buch",
+        "brettspiel",
+        "uk import"
+      ],
+      "criteria": "Blu-ray/4K DE, Komplettbox S1–S6 (keine DVD, kein UK-Import ohne DE-Ton)"
+    },
+    {
+      "id": "ser_sherlock",
+      "title": "Sherlock (BBC) – Komplettbox (S1–S4)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 14.0,
+      "max_price_4k": 22.0,
+      "market_ref": "~28–40 €",
+      "match_phrases": [
+        "sherlock"
+      ],
+      "exclude_any": [
+        "elementary",
+        "robert downey",
+        "spiel im schatten",
+        "buch",
+        "hörspiel",
+        "conan doyle",
+        "manga",
+        "brettspiel"
+      ],
+      "criteria": "Blu-ray/4K DE, BBC-Serie mit Benedict Cumberbatch, Komplettbox S1–S4"
+    },
+    {
+      "id": "ser_dexter",
+      "title": "Dexter – Komplettbox (S1–S8)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 20.0,
+      "market_ref": "~45–65 €",
+      "match_phrases": [
+        "dexter"
+      ],
+      "exclude_any": [
+        "new blood",
+        "labor",
+        "buch",
+        "jeff lindsay"
+      ],
+      "criteria": "Blu-ray DE, Komplettbox S1–S8 (keine DVD)"
+    },
+    {
+      "id": "ser_chernobyl",
+      "title": "Chernobyl – HBO Miniserie",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": false,
+      "max_price": 6.0,
+      "max_price_4k": 10.0,
+      "market_ref": "Blu-ray ~12 € / 4K ~22 €",
+      "match_phrases": [
+        "chernobyl",
+        "tschernobyl"
+      ],
+      "exclude_any": [
+        "diaries",
+        "stalker",
+        "buch",
+        "doku",
+        "dokumentation",
+        "ps4",
+        "ps5"
+      ],
+      "criteria": "4K UHD (≤ 10 €) oder Blu-ray (≤ 6 €), HBO Miniserie, DE-Ton"
+    },
+    {
+      "id": "ser_vikings",
+      "title": "Vikings – Komplettbox (S1–S6)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 20.0,
+      "market_ref": "~45–65 €",
+      "match_phrases": [
+        "vikings"
+      ],
+      "exclude_any": [
+        "valhalla",
+        "lego",
+        "playmobil",
+        "buch",
+        "ps4"
+      ],
+      "criteria": "Blu-ray DE, Komplettbox S1–S6 (keine DVD)"
+    },
+    {
+      "id": "ser_the_boys",
+      "title": "The Boys – Blu-ray (Paket / Staffel)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": false,
+      "max_price": 18.0,
+      "market_ref": "~25–50 €",
+      "match_phrases": [
+        "the boys"
+      ],
+      "exclude_any": [
+        "comic",
+        "gnadenlos",
+        "buch",
+        "manga",
+        "bad boys",
+        "lost boys",
+        "uk import",
+        "us import"
+      ],
+      "criteria": "Blu-ray mit DE-Ton: Mehrstaffel-Paket ≤ 18 € oder Einzelstaffel ≤ 7 € (keine Comics/DVD/Importe ohne DE-Ton)"
+    },
+    {
+      "id": "ser_death_note",
+      "title": "Death Note – Gesamtausgabe (Blu-ray DE)",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 35.0,
+      "market_ref": "~85–95 €",
+      "match_phrases": [
+        "death note"
+      ],
+      "exclude_any": [
+        "manga",
+        "black edition",
+        "notizbuch",
+        "notebook",
+        "band",
+        "figur",
+        "cosplay",
+        "realfilm",
+        "uk import"
+      ],
+      "criteria": "Blu-ray DE (Crunchyroll/KAZÉ), Gesamtausgabe / Komplettbox (keine Manga, keine DVD)"
+    },
+    {
+      "id": "ser_fmab",
+      "title": "Fullmetal Alchemist: Brotherhood – Complete Edition",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 45.0,
+      "market_ref": "~95–130 €",
+      "match_phrases": [
+        "fullmetal alchemist brotherhood",
+        "fma brotherhood",
+        "fullmetal alchemist complete"
+      ],
+      "exclude_any": [
+        "manga",
+        "metal edition",
+        "band",
+        "figur",
+        "uk import",
+        "us import"
+      ],
+      "criteria": "Blu-ray DE (KSM Anime), Complete Edition Ep. 1–64 (keine Manga/DVD/Import ohne DE-Ton)"
+    },
+    {
+      "id": "ser_steinsgate",
+      "title": "Steins;Gate – Komplettbox / Gesamtausgabe",
+      "group": "series_bluray",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 25.0,
+      "market_ref": "~55–80 €",
+      "match_phrases": [
+        "steins gate",
+        "steins;gate"
+      ],
+      "exclude_any": [
+        "steins;gate 0",
+        "steins gate 0",
+        "manga",
+        "light novel",
+        "ps3",
+        "ps4",
+        "vita",
+        "switch",
+        "uk import"
+      ],
+      "criteria": "Blu-ray DE, Anime-Komplettbox / Gesamtausgabe (nicht Steins;Gate 0 oder Game)"
+    },
+    {
+      "id": "dvd_himym",
+      "title": "How I Met Your Mother – Komplettbox (S1–S9, DVD)",
+      "group": "series_dvd",
+      "format_mode": "dvd_box",
+      "require_complete_box": true,
+      "max_price": 10.0,
+      "market_ref": "~25–35 €",
+      "match_phrases": [
+        "how i met your mother",
+        "himym"
+      ],
+      "exclude_any": [
+        "bro code",
+        "playbook",
+        "buch"
+      ],
+      "criteria": "DVD DE, Komplettbox S1–S9 (keine Einzelstaffeln)"
+    },
+    {
+      "id": "dvd_scrubs",
+      "title": "Scrubs – Komplettbox (S1–S8/9, DVD)",
+      "group": "series_dvd",
+      "format_mode": "dvd_box",
+      "require_complete_box": true,
+      "max_price": 10.0,
+      "market_ref": "~25–35 €",
+      "match_phrases": [
+        "scrubs"
+      ],
+      "exclude_any": [
+        "peeling",
+        "body scrub",
+        "kasack"
+      ],
+      "criteria": "DVD DE, Komplettbox S1–S8 oder S1–S9 (keine Einzelstaffeln)"
+    },
+    {
+      "id": "dvd_office_us",
+      "title": "The Office (US) – Komplettbox (S1–S9, Turbine DVD)",
+      "group": "series_dvd",
+      "format_mode": "dvd_box",
+      "require_complete_box": true,
+      "max_price": 20.0,
+      "market_ref": "~60–100 €",
+      "match_phrases": [
+        "the office"
+      ],
+      "exclude_any": [
+        "ricky gervais",
+        "uk",
+        "stromberg",
+        "microsoft",
+        "office 20",
+        "office 365",
+        "stuhl",
+        "schreibtisch",
+        "lego",
+        "us import"
+      ],
+      "criteria": "DVD DE (Turbine / deutsche Tonspur), US-Version Komplettbox S1–S9"
+    },
+    {
+      "id": "dvd_modern_family",
+      "title": "Modern Family – Komplettbox (S1–S11, DVD)",
+      "group": "series_dvd",
+      "format_mode": "dvd_box",
+      "require_complete_box": true,
+      "max_price": 20.0,
+      "market_ref": "~55–80 €",
+      "match_phrases": [
+        "modern family"
+      ],
+      "exclude_any": [],
+      "criteria": "DVD DE, Komplettbox S1–S11 (35 Discs, keine Einzelstaffeln)"
+    },
+    {
+      "id": "box_lotr",
+      "title": "Der Herr der Ringe – Trilogie (Extended Edition)",
+      "group": "movie_box",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 7.0,
+      "max_price_4k": 22.0,
+      "market_ref": "4K ~55 € / Blu-ray ~18 €",
+      "match_phrases": [
+        "herr der ringe",
+        "lord of the rings"
+      ],
+      "exclude_any": [
+        "buch",
+        "bücher",
+        "tolkien",
+        "lego",
+        "schach",
+        "ring",
+        "brettspiel",
+        "hobbit",
+        "ps2",
+        "ps3",
+        "switch",
+        "hörbuch"
+      ],
+      "criteria": "4K UHD (≤ 22 €) oder Blu-ray (≤ 7 €), DE, Extended Edition Trilogie komplett (keine DVD/Kinoversion)"
+    },
+    {
+      "id": "box_tdk",
+      "title": "The Dark Knight Trilogie",
+      "group": "movie_box",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 5.0,
+      "max_price_4k": 14.0,
+      "market_ref": "4K ~35 € / Blu-ray ~12 €",
+      "match_phrases": [
+        "dark knight trilogie",
+        "dark knight trilogy",
+        "batman dark knight"
+      ],
+      "exclude_any": [
+        "lego",
+        "comic",
+        "buch",
+        "figur"
+      ],
+      "criteria": "4K UHD (≤ 14 €) oder Blu-ray (≤ 5 €), DE, alle 3 Filme komplett"
+    },
+    {
+      "id": "box_godfather",
+      "title": "Der Pate – Trilogie (The Godfather 1–3)",
+      "group": "movie_box",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 5.0,
+      "max_price_4k": 15.0,
+      "market_ref": "4K ~38 € / Blu-ray ~14 €",
+      "match_phrases": [
+        "der pate trilogie",
+        "pate trilogie",
+        "godfather trilogie",
+        "godfather trilogy",
+        "der pate 1-3",
+        "der pate box"
+      ],
+      "exclude_any": [
+        "buch",
+        "mario puzo",
+        "ps2",
+        "ps3"
+      ],
+      "criteria": "4K UHD (≤ 15 €) oder Blu-ray (≤ 5 €), DE, Trilogie komplett"
+    },
+    {
+      "id": "box_dune",
+      "title": "Dune: Part One & Two (Bundle)",
+      "group": "movie_box",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 6.0,
+      "max_price_4k": 14.0,
+      "market_ref": "4K ~32 € / Blu-ray ~16 €",
+      "match_phrases": [
+        "dune"
+      ],
+      "exclude_any": [
+        "1984",
+        "lynch",
+        "buch",
+        "frank herbert",
+        "imperium",
+        "brettspiel",
+        "lego",
+        "ps5"
+      ],
+      "criteria": "4K UHD (≤ 14 €) oder Blu-ray (≤ 6 €), DE, BEIDE Filme (Part 1 & 2, nicht 1984)"
+    },
+    {
+      "id": "box_matrix",
+      "title": "Matrix – Trilogie (1–3 / 4-Film-Box)",
+      "group": "movie_box",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 5.0,
+      "max_price_4k": 12.0,
+      "market_ref": "4K ~30 € / Blu-ray ~10 €",
+      "match_phrases": [
+        "matrix trilogie",
+        "matrix trilogy",
+        "matrix 1-3",
+        "matrix 1-4",
+        "matrix box",
+        "matrix collection"
+      ],
+      "exclude_any": [
+        "ps2",
+        "pc",
+        "buch"
+      ],
+      "criteria": "4K UHD (≤ 12 €) oder Blu-ray (≤ 5 €), DE, mind. Teil 1–3 komplett"
+    },
+    {
+      "id": "box_bttf",
+      "title": "Zurück in die Zukunft – Trilogie",
+      "group": "movie_box",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 5.0,
+      "max_price_4k": 12.0,
+      "market_ref": "4K ~30 € / Blu-ray ~12 €",
+      "match_phrases": [
+        "zurück in die zukunft",
+        "zurueck in die zukunft",
+        "back to the future"
+      ],
+      "exclude_any": [
+        "lego",
+        "playmobil",
+        "delorean",
+        "modell",
+        "buch",
+        "ps3",
+        "ps4"
+      ],
+      "criteria": "4K UHD (≤ 12 €) oder Blu-ray (≤ 5 €), DE, Trilogie 1–3 komplett"
+    },
+    {
+      "id": "box_it",
+      "title": "Es – Kapitel 1 & 2 (2017/2019 Bundle)",
+      "group": "movie_box",
+      "format_mode": "bluray_or_4k",
+      "require_complete_box": true,
+      "max_price": 5.0,
+      "max_price_4k": 12.0,
+      "market_ref": "4K ~28 € / Blu-ray ~12 €",
+      "match_phrases": [
+        "es kapitel 1",
+        "es 1 & 2",
+        "es 1 und 2",
+        "it chapter 1",
+        "stephen kings es 1"
+      ],
+      "exclude_any": [
+        "1990",
+        "buch",
+        "roman",
+        "taschenbuch",
+        "pennywise figur"
+      ],
+      "criteria": "4K UHD (≤ 12 €) oder Blu-ray (≤ 5 €), DE, Kapitel 1 & 2 (2017/2019, nicht 1990)"
+    },
+    {
+      "id": "mov_se7en",
+      "title": "Sieben (Se7en) – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~18–25 €",
+      "match_phrases": [
+        "sieben 4k",
+        "sieben uhd",
+        "se7en"
+      ],
+      "exclude_any": [
+        "zwerge",
+        "jahre in tibet",
+        "samurai",
+        "glorreichen"
+      ],
+      "criteria": "4K UHD DE (David Fincher, Se7en)"
+    },
+    {
+      "id": "mov_zodiac",
+      "title": "Zodiac – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~20–25 €",
+      "match_phrases": [
+        "zodiac"
+      ],
+      "exclude_any": [
+        "uhr",
+        "boot",
+        "schlauchboot",
+        "saint seiya",
+        "buch"
+      ],
+      "criteria": "4K UHD DE (David Fincher)"
+    },
+    {
+      "id": "mov_fightclub",
+      "title": "Fight Club – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 10.0,
+      "max_price_4k": 10.0,
+      "market_ref": "4K ~28–35 €",
+      "match_phrases": [
+        "fight club"
+      ],
+      "exclude_any": [
+        "buch",
+        "chuck palahniuk"
+      ],
+      "criteria": "4K UHD DE"
+    },
+    {
+      "id": "mov_prisoners",
+      "title": "Prisoners – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~20 €",
+      "match_phrases": [
+        "prisoners"
+      ],
+      "exclude_any": [
+        "azkaban",
+        "harry potter"
+      ],
+      "criteria": "4K UHD DE (Denis Villeneuve)"
+    },
+    {
+      "id": "mov_shutter",
+      "title": "Shutter Island – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~18–22 €",
+      "match_phrases": [
+        "shutter island"
+      ],
+      "exclude_any": [
+        "buch",
+        "lehane"
+      ],
+      "criteria": "4K UHD DE"
+    },
+    {
+      "id": "mov_memento",
+      "title": "Memento – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~20 €",
+      "match_phrases": [
+        "memento"
+      ],
+      "exclude_any": [
+        "mori",
+        "depeche mode",
+        "buch"
+      ],
+      "criteria": "4K UHD DE (Christopher Nolan)"
+    },
+    {
+      "id": "mov_oldboy",
+      "title": "Oldboy (2003, Uncut) – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 9.0,
+      "max_price_4k": 9.0,
+      "market_ref": "4K ~22–30 €",
+      "match_phrases": [
+        "oldboy"
+      ],
+      "exclude_any": [
+        "2013",
+        "spike lee",
+        "josh brolin",
+        "manga",
+        "cut"
+      ],
+      "criteria": "4K UHD DE, Original 2003 (Park Chan-wook, Uncut)"
+    },
+    {
+      "id": "mov_goodfellas",
+      "title": "GoodFellas – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~18–22 €",
+      "match_phrases": [
+        "goodfellas",
+        "good fellas"
+      ],
+      "exclude_any": [],
+      "criteria": "4K UHD DE"
+    },
+    {
+      "id": "mov_heat",
+      "title": "Heat (1995) – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~18–22 €",
+      "match_phrases": [
+        "heat 4k",
+        "heat uhd",
+        "heat (1995)",
+        "heat 1995"
+      ],
+      "exclude_any": [
+        "dead heat",
+        "red heat",
+        "white heat",
+        "need for speed",
+        "miami heat"
+      ],
+      "criteria": "4K UHD DE (1995, Michael Mann)"
+    },
+    {
+      "id": "mov_scarface",
+      "title": "Scarface (1983, Uncut) – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~18–22 €",
+      "match_phrases": [
+        "scarface"
+      ],
+      "exclude_any": [
+        "cut",
+        "ps2",
+        "wii",
+        "xbox",
+        "poster"
+      ],
+      "criteria": "4K UHD DE (1983, Al Pacino, Uncut)"
+    },
+    {
+      "id": "mov_nocountry",
+      "title": "No Country for Old Men – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~22–28 €",
+      "match_phrases": [
+        "no country for old men"
+      ],
+      "exclude_any": [
+        "buch",
+        "mccarthy"
+      ],
+      "criteria": "4K UHD DE"
+    },
+    {
+      "id": "mov_silence",
+      "title": "Das Schweigen der Lämmer – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~20–28 €",
+      "match_phrases": [
+        "schweigen der lämmer",
+        "schweigen der laemmer",
+        "silence of the lambs"
+      ],
+      "exclude_any": [
+        "buch",
+        "thomas harris"
+      ],
+      "criteria": "4K UHD DE"
+    },
+    {
+      "id": "mov_interstellar",
+      "title": "Interstellar – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 7.0,
+      "max_price_4k": 7.0,
+      "market_ref": "4K ~16–20 €",
+      "match_phrases": [
+        "interstellar"
+      ],
+      "exclude_any": [
+        "vinyl",
+        "soundtrack",
+        "cd"
+      ],
+      "criteria": "4K UHD DE (Christopher Nolan)"
+    },
+    {
+      "id": "mov_inception",
+      "title": "Inception – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 7.0,
+      "max_price_4k": 7.0,
+      "market_ref": "4K ~16–20 €",
+      "match_phrases": [
+        "inception"
+      ],
+      "exclude_any": [
+        "vinyl",
+        "soundtrack"
+      ],
+      "criteria": "4K UHD DE (Christopher Nolan)"
+    },
+    {
+      "id": "mov_br2049",
+      "title": "Blade Runner 2049 – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 7.0,
+      "max_price_4k": 7.0,
+      "market_ref": "4K ~16–20 €",
+      "match_phrases": [
+        "blade runner 2049"
+      ],
+      "exclude_any": [
+        "vinyl",
+        "soundtrack",
+        "buch"
+      ],
+      "criteria": "4K UHD DE"
+    },
+    {
+      "id": "mov_oppenheimer",
+      "title": "Oppenheimer – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~20–25 €",
+      "match_phrases": [
+        "oppenheimer"
+      ],
+      "exclude_any": [
+        "buch",
+        "biografie",
+        "biographie"
+      ],
+      "criteria": "4K UHD DE (Christopher Nolan)"
+    },
+    {
+      "id": "mov_shining",
+      "title": "The Shining – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 7.0,
+      "max_price_4k": 7.0,
+      "market_ref": "4K ~16–20 €",
+      "match_phrases": [
+        "shining 4k",
+        "shining uhd",
+        "the shining"
+      ],
+      "exclude_any": [
+        "buch",
+        "roman",
+        "stephen king",
+        "doctor sleep"
+      ],
+      "criteria": "4K UHD DE (Stanley Kubrick)"
+    },
+    {
+      "id": "mov_shawshank",
+      "title": "Die Verurteilten – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 7.0,
+      "max_price_4k": 7.0,
+      "market_ref": "4K ~16–20 €",
+      "match_phrases": [
+        "die verurteilten",
+        "shawshank redemption"
+      ],
+      "exclude_any": [
+        "buch"
+      ],
+      "criteria": "4K UHD DE"
+    },
+    {
+      "id": "mov_greenmile",
+      "title": "The Green Mile – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 7.0,
+      "max_price_4k": 7.0,
+      "market_ref": "4K ~16–20 €",
+      "match_phrases": [
+        "green mile"
+      ],
+      "exclude_any": [
+        "buch",
+        "stephen king",
+        "taschenbuch"
+      ],
+      "criteria": "4K UHD DE"
+    },
+    {
+      "id": "mov_standbyme",
+      "title": "Stand by Me – 4K UHD",
+      "group": "movie_4k",
+      "format_mode": "4k_only",
+      "max_price": 8.0,
+      "max_price_4k": 8.0,
+      "market_ref": "4K ~18–22 €",
+      "match_phrases": [
+        "stand by me"
+      ],
+      "exclude_any": [
+        "doraemon",
+        "vinyl",
+        "single",
+        "cd"
+      ],
+      "criteria": "4K UHD DE (1986, Rob Reiner)"
+    },
+    {
+      "id": "ps2_nfsu2",
+      "title": "Need for Speed: Underground 2 (PS2, CIB)",
+      "group": "game_ps2",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps2",
+        "playstation 2"
+      ],
+      "max_price": 5.0,
+      "market_ref": "~18–25 €",
+      "match_phrases": [
+        "underground 2"
+      ],
+      "exclude_any": [
+        "xbox",
+        "gamecube",
+        "pc",
+        "gba",
+        "ds",
+        "psp"
+      ],
+      "criteria": "PS2 PAL DE, CIB (Hülle + Anleitung + Disc), guter Zustand"
+    },
+    {
+      "id": "ps2_nfsmw",
+      "title": "Need for Speed: Most Wanted 2005 (PS2, CIB)",
+      "group": "game_ps2",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps2",
+        "playstation 2"
+      ],
+      "max_price": 5.0,
+      "market_ref": "~18–25 €",
+      "match_phrases": [
+        "most wanted"
+      ],
+      "exclude_any": [
+        "ps3",
+        "xbox",
+        "pc",
+        "gamecube",
+        "vita",
+        "wii",
+        "2012"
+      ],
+      "criteria": "PS2 PAL DE (2005), CIB, guter Zustand"
+    },
+    {
+      "id": "ps2_gtasa",
+      "title": "GTA: San Andreas (PS2, CIB)",
+      "group": "game_ps2",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps2",
+        "playstation 2"
+      ],
+      "max_price": 5.0,
+      "market_ref": "~15–20 €",
+      "match_phrases": [
+        "san andreas"
+      ],
+      "exclude_any": [
+        "ps3",
+        "ps4",
+        "pc",
+        "xbox",
+        "trilogy",
+        "definitive"
+      ],
+      "criteria": "PS2 PAL DE, CIB (idealerweise mit Karte), guter Zustand"
+    },
+    {
+      "id": "ps2_gtavc",
+      "title": "GTA: Vice City (PS2, CIB)",
+      "group": "game_ps2",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps2",
+        "playstation 2"
+      ],
+      "max_price": 5.0,
+      "market_ref": "~12–18 €",
+      "match_phrases": [
+        "vice city"
+      ],
+      "exclude_any": [
+        "vice city stories",
+        "pc",
+        "xbox",
+        "psp",
+        "trilogy"
+      ],
+      "criteria": "PS2 PAL DE, CIB, guter Zustand (nicht Vice City Stories)"
+    },
+    {
+      "id": "ps2_gow1",
+      "title": "God of War 1 (PS2, CIB)",
+      "group": "game_ps2",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps2",
+        "playstation 2"
+      ],
+      "max_price": 5.0,
+      "market_ref": "~15–22 €",
+      "match_phrases": [
+        "god of war"
+      ],
+      "exclude_any": [
+        "god of war 2",
+        "god of war ii",
+        "god of war 3",
+        "ragnarok",
+        "ps3",
+        "ps4",
+        "ps5",
+        "psp",
+        "ascension",
+        "chains of olympus"
+      ],
+      "criteria": "PS2 PAL DE, Teil 1, CIB, guter Zustand"
+    },
+    {
+      "id": "ps2_gow2",
+      "title": "God of War 2 (PS2, CIB)",
+      "group": "game_ps2",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps2",
+        "playstation 2"
+      ],
+      "max_price": 5.0,
+      "market_ref": "~15–22 €",
+      "match_phrases": [
+        "god of war 2",
+        "god of war ii"
+      ],
+      "exclude_any": [
+        "ps3",
+        "ps4",
+        "collection"
+      ],
+      "criteria": "PS2 PAL DE, Teil 2, CIB, guter Zustand"
+    },
+    {
+      "id": "ps2_ratchet1",
+      "title": "Ratchet & Clank Teil 1 (PS2, CIB)",
+      "group": "game_ps2",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps2",
+        "playstation 2"
+      ],
+      "max_price": 5.0,
+      "market_ref": "~15–22 €",
+      "match_phrases": [
+        "ratchet & clank",
+        "ratchet and clank",
+        "ratchet clank"
+      ],
+      "exclude_any": [
+        "ps3",
+        "ps4",
+        "ps5",
+        "psp",
+        "rift apart",
+        "gladiator",
+        "size matters"
+      ],
+      "criteria": "PS2 PAL DE, Teil 1 (oder PS2-Teil), CIB, guter Zustand"
+    },
+    {
+      "id": "ps2_jak1",
+      "title": "Jak and Daxter: The Precursor Legacy (PS2, CIB)",
+      "group": "game_ps2",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps2",
+        "playstation 2"
+      ],
+      "max_price": 5.0,
+      "market_ref": "~14–20 €",
+      "match_phrases": [
+        "jak and daxter",
+        "jak & daxter",
+        "precursor legacy"
+      ],
+      "exclude_any": [
+        "jak 2",
+        "jak ii",
+        "jak 3",
+        "jak x",
+        "ps3",
+        "ps4",
+        "vita",
+        "psp"
+      ],
+      "criteria": "PS2 PAL DE, Precursor Legacy (Teil 1), CIB, guter Zustand"
+    },
+    {
+      "id": "ps2_sotc",
+      "title": "Shadow of the Colossus (PS2, CIB)",
+      "group": "game_ps2",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps2",
+        "playstation 2"
+      ],
+      "max_price": 12.0,
+      "market_ref": "~35–45 €",
+      "match_phrases": [
+        "shadow of the colossus"
+      ],
+      "exclude_any": [
+        "ps3",
+        "ps4",
+        "remake",
+        "ico collection"
+      ],
+      "criteria": "PS2 PAL DE (Pappschuber oder Standard), CIB, guter Zustand"
+    },
+    {
+      "id": "ps3_tlou",
+      "title": "The Last of Us (PS3, CIB)",
+      "group": "game_ps3",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps3",
+        "playstation 3"
+      ],
+      "max_price": 4.0,
+      "market_ref": "~10–15 €",
+      "match_phrases": [
+        "last of us"
+      ],
+      "exclude_any": [
+        "ps4",
+        "ps5",
+        "remastered",
+        "part ii",
+        "part 2",
+        "part i"
+      ],
+      "criteria": "PS3 PAL DE, CIB, guter Zustand"
+    },
+    {
+      "id": "ps3_fnv",
+      "title": "Fallout: New Vegas (PS3, CIB)",
+      "group": "game_ps3",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps3",
+        "playstation 3"
+      ],
+      "max_price": 7.0,
+      "market_ref": "Standard ~10 € / Ultimate ~20 €",
+      "match_phrases": [
+        "fallout new vegas",
+        "fallout: new vegas"
+      ],
+      "exclude_any": [
+        "xbox",
+        "pc",
+        "fallout 3",
+        "fallout 4"
+      ],
+      "criteria": "PS3 PAL DE, CIB: Standard ≤ 4 € oder Ultimate Edition ≤ 7 €"
+    },
+    {
+      "id": "ps3_oblivion",
+      "title": "The Elder Scrolls IV: Oblivion (PS3, CIB)",
+      "group": "game_ps3",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps3",
+        "playstation 3"
+      ],
+      "max_price": 4.0,
+      "market_ref": "~10–15 €",
+      "match_phrases": [
+        "oblivion"
+      ],
+      "exclude_any": [
+        "xbox",
+        "pc",
+        "skyrim",
+        "tom cruise",
+        "blu-ray",
+        "4k",
+        "dvd"
+      ],
+      "criteria": "PS3 PAL DE (bevorzugt GotY), CIB, guter Zustand"
+    },
+    {
+      "id": "ps3_me_trilogy",
+      "title": "Mass Effect Trilogie (PS3, CIB)",
+      "group": "game_ps3",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps3",
+        "playstation 3"
+      ],
+      "max_price": 7.0,
+      "market_ref": "~20–30 €",
+      "match_phrases": [
+        "mass effect trilogie",
+        "mass effect trilogy"
+      ],
+      "exclude_any": [
+        "ps4",
+        "legendary",
+        "xbox",
+        "pc"
+      ],
+      "criteria": "PS3 PAL DE, komplette Trilogie (alle 3 Discs), CIB"
+    },
+    {
+      "id": "ps3_bioshock",
+      "title": "BioShock (PS3, CIB)",
+      "group": "game_ps3",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps3",
+        "playstation 3"
+      ],
+      "max_price": 3.5,
+      "market_ref": "~8–12 €",
+      "match_phrases": [
+        "bioshock"
+      ],
+      "exclude_any": [
+        "ps4",
+        "switch",
+        "xbox",
+        "pc",
+        "infinite",
+        "bioshock 2"
+      ],
+      "criteria": "PS3 PAL DE, Teil 1 oder Rapture Edition/Collection, CIB"
+    },
+    {
+      "id": "ps3_mgs4",
+      "title": "Metal Gear Solid 4: Guns of the Patriots (PS3, CIB)",
+      "group": "game_ps3",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps3",
+        "playstation 3"
+      ],
+      "max_price": 4.0,
+      "market_ref": "~10–15 €",
+      "match_phrases": [
+        "metal gear solid 4",
+        "mgs 4",
+        "mgs4",
+        "guns of the patriots"
+      ],
+      "exclude_any": [
+        "ps2",
+        "ps4",
+        "ps5"
+      ],
+      "criteria": "PS3 PAL DE, CIB, guter Zustand"
+    },
+    {
+      "id": "ps3_deadspace",
+      "title": "Dead Space 1 (PS3, CIB)",
+      "group": "game_ps3",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ps3",
+        "playstation 3"
+      ],
+      "max_price": 4.5,
+      "market_ref": "~15–20 €",
+      "match_phrases": [
+        "dead space"
+      ],
+      "exclude_any": [
+        "dead space 2",
+        "dead space 3",
+        "ps5",
+        "remake",
+        "xbox",
+        "pc"
+      ],
+      "criteria": "PS3 PAL DE, Teil 1, CIB, guter Zustand"
+    },
+    {
+      "id": "ds_pkmn_hg",
+      "title": "Pokémon HeartGold (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 68.0,
+      "market_ref": "~140–185 €",
+      "match_phrases": [
+        "heartgold",
+        "heart gold",
+        "herzgold"
+      ],
+      "exclude_any": [
+        "soulsilver",
+        "karte",
+        "karten",
+        "tcg",
+        "booster",
+        "psa",
+        "loses modul",
+        "nur modul",
+        "ohne ovp",
+        "ohne hülle"
+      ],
+      "criteria": "DS PAL DE, Original (KEINE Repro!), CIB mit Hülle + Anleitung + Spiel"
+    },
+    {
+      "id": "ds_pkmn_ss",
+      "title": "Pokémon SoulSilver (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 70.0,
+      "market_ref": "~145–190 €",
+      "match_phrases": [
+        "soulsilver",
+        "soul silver",
+        "seelensilber"
+      ],
+      "exclude_any": [
+        "heartgold",
+        "karte",
+        "karten",
+        "tcg",
+        "booster",
+        "psa",
+        "loses modul",
+        "nur modul",
+        "ohne ovp",
+        "ohne hülle"
+      ],
+      "criteria": "DS PAL DE, Original (KEINE Repro!), CIB mit Hülle + Anleitung + Spiel"
+    },
+    {
+      "id": "ds_pkmn_b1",
+      "title": "Pokémon Schwarze Edition (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 45.0,
+      "market_ref": "~95–120 €",
+      "match_phrases": [
+        "pokemon schwarz",
+        "pokémon schwarz",
+        "pokemon schwarze edition",
+        "pokémon schwarze edition",
+        "pokemon black"
+      ],
+      "exclude_any": [
+        "schwarz 2",
+        "schwarze edition 2",
+        "black 2",
+        "weiß",
+        "weiss",
+        "white",
+        "karte",
+        "karten",
+        "tcg",
+        "psa",
+        "loses modul",
+        "nur modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, Original, CIB (Teil 1, nicht Schwarz 2)"
+    },
+    {
+      "id": "ds_pkmn_b2",
+      "title": "Pokémon Schwarze Edition 2 (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 65.0,
+      "market_ref": "~130–150 €",
+      "match_phrases": [
+        "schwarz 2",
+        "schwarze edition 2",
+        "schwarze 2",
+        "black 2"
+      ],
+      "exclude_any": [
+        "weiß 2",
+        "weiss 2",
+        "white 2",
+        "karte",
+        "karten",
+        "tcg",
+        "psa",
+        "loses modul",
+        "nur modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, Original (KEINE Repro!), CIB mit Hülle + Anleitung + Spiel"
+    },
+    {
+      "id": "ds_pkmn_w2",
+      "title": "Pokémon Weiße Edition 2 (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 65.0,
+      "market_ref": "~130–150 €",
+      "match_phrases": [
+        "weiß 2",
+        "weiss 2",
+        "weiße edition 2",
+        "weisse edition 2",
+        "white 2"
+      ],
+      "exclude_any": [
+        "schwarz 2",
+        "black 2",
+        "karte",
+        "karten",
+        "tcg",
+        "psa",
+        "loses modul",
+        "nur modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, Original (KEINE Repro!), CIB mit Hülle + Anleitung + Spiel"
+    },
+    {
+      "id": "ds_pkmn_dia",
+      "title": "Pokémon Diamant-Edition (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 25.0,
+      "market_ref": "~50–65 €",
+      "match_phrases": [
+        "pokemon diamant",
+        "pokémon diamant",
+        "pokemon diamond"
+      ],
+      "exclude_any": [
+        "strahlender diamant",
+        "brilliant diamond",
+        "switch",
+        "perl",
+        "pearl",
+        "karte",
+        "karten",
+        "tcg",
+        "psa",
+        "loses modul",
+        "nur modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE (nicht Switch!), Original, CIB"
+    },
+    {
+      "id": "ds_pkmn_plat",
+      "title": "Pokémon Platin-Edition (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 55.0,
+      "market_ref": "~105–135 €",
+      "match_phrases": [
+        "pokemon platin",
+        "pokémon platin",
+        "pokemon platinum"
+      ],
+      "exclude_any": [
+        "ring",
+        "schmuck",
+        "kette",
+        "karte",
+        "karten",
+        "tcg",
+        "psa",
+        "loses modul",
+        "nur modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, Original (KEINE Repro!), CIB"
+    },
+    {
+      "id": "ds_pmd_sky",
+      "title": "Pokémon Mystery Dungeon: Erkundungsteam Himmel (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 45.0,
+      "market_ref": "~95–125 €",
+      "match_phrases": [
+        "erkundungsteam himmel",
+        "explorers of sky"
+      ],
+      "exclude_any": [
+        "zeit",
+        "dunkelheit",
+        "karte",
+        "karten",
+        "loses modul",
+        "nur modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, Original, CIB"
+    },
+    {
+      "id": "ds_pmd_time",
+      "title": "Pokémon Mystery Dungeon: Erkundungsteam Zeit (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 15.0,
+      "market_ref": "~35–45 €",
+      "match_phrases": [
+        "erkundungsteam zeit",
+        "explorers of time"
+      ],
+      "exclude_any": [
+        "himmel",
+        "dunkelheit",
+        "karte",
+        "loses modul",
+        "nur modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, Original, CIB"
+    },
+    {
+      "id": "ds_pmd_dark",
+      "title": "Pokémon Mystery Dungeon: Erkundungsteam Dunkelheit (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 15.0,
+      "market_ref": "~35–45 €",
+      "match_phrases": [
+        "erkundungsteam dunkelheit",
+        "explorers of darkness"
+      ],
+      "exclude_any": [
+        "himmel",
+        "zeit",
+        "karte",
+        "loses modul",
+        "nur modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, Original, CIB"
+    },
+    {
+      "id": "ds_pkmn_ranger1",
+      "title": "Pokémon Ranger Teil 1 (DS, CIB DE)",
+      "group": "game_ds_pokemon",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 15.0,
+      "market_ref": "~35–45 €",
+      "match_phrases": [
+        "pokemon ranger",
+        "pokémon ranger"
+      ],
+      "exclude_any": [
+        "almia",
+        "spuren des lichts",
+        "guardian signs",
+        "karte",
+        "loses modul",
+        "nur modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, Teil 1 (nicht Almia / Spuren des Lichts), CIB"
+    },
+    {
+      "id": "ds_layton",
+      "title": "Professor Layton (DS Teil 1–4, CIB)",
+      "group": "game_ds_3ds",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 5.0,
+      "max_price_bundle": 15.0,
+      "market_ref": "~12–18 € / Teil",
+      "match_phrases": [
+        "geheimnisvolle dorf",
+        "geheimnisvolles dorf",
+        "schatulle der pandora",
+        "verlorene zukunft",
+        "ruf des phantoms",
+        "professor layton ds"
+      ],
+      "exclude_any": [
+        "3ds",
+        "maske der wunder",
+        "vermächtnis von aslant",
+        "katrielle",
+        "vs",
+        "phoenix wright",
+        "switch",
+        "loses modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE (Teil 1–4), CIB: Einzelteil ≤ 5 € oder Paket (mehrere Teile) ≤ 15 €"
+    },
+    {
+      "id": "ds_pw1",
+      "title": "Phoenix Wright: Ace Attorney (DS, CIB)",
+      "group": "game_ds_3ds",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 14.0,
+      "market_ref": "~30–40 €",
+      "match_phrases": [
+        "phoenix wright",
+        "ace attorney"
+      ],
+      "exclude_any": [
+        "3ds",
+        "switch",
+        "layton",
+        "trilogy",
+        "ps4",
+        "loses modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, CIB, guter Zustand"
+    },
+    {
+      "id": "ds_hoteldusk",
+      "title": "Hotel Dusk: Room 215 (DS, CIB)",
+      "group": "game_ds_3ds",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 12.0,
+      "market_ref": "~25–35 €",
+      "match_phrases": [
+        "hotel dusk"
+      ],
+      "exclude_any": [
+        "last window",
+        "loses modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, CIB, guter Zustand"
+    },
+    {
+      "id": "ds_ghosttrick",
+      "title": "Ghost Trick: Phantom-Detektiv (DS, CIB)",
+      "group": "game_ds_3ds",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 25.0,
+      "market_ref": "~70–100 €",
+      "match_phrases": [
+        "ghost trick"
+      ],
+      "exclude_any": [
+        "switch",
+        "ps4",
+        "loses modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, Original, CIB"
+    },
+    {
+      "id": "ds_zelda_ph",
+      "title": "Zelda: Phantom Hourglass (DS, CIB)",
+      "group": "game_ds_3ds",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 12.0,
+      "market_ref": "~28–38 €",
+      "match_phrases": [
+        "phantom hourglass"
+      ],
+      "exclude_any": [
+        "spirit tracks",
+        "loses modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, CIB, guter Zustand"
+    },
+    {
+      "id": "ds_zelda_st",
+      "title": "Zelda: Spirit Tracks (DS, CIB)",
+      "group": "game_ds_3ds",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "ds",
+        "nds",
+        "nintendo"
+      ],
+      "max_price": 18.0,
+      "market_ref": "~42–55 €",
+      "match_phrases": [
+        "spirit tracks"
+      ],
+      "exclude_any": [
+        "phantom hourglass",
+        "loses modul",
+        "ohne ovp"
+      ],
+      "criteria": "DS PAL DE, CIB, guter Zustand"
+    },
+    {
+      "id": "3ds_zelda_oot",
+      "title": "Zelda: Ocarina of Time 3D (3DS, CIB)",
+      "group": "game_ds_3ds",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "3ds",
+        "nintendo"
+      ],
+      "max_price": 10.0,
+      "market_ref": "~22–30 €",
+      "match_phrases": [
+        "ocarina of time 3d",
+        "ocarina of time 3ds"
+      ],
+      "exclude_any": [
+        "n64",
+        "gamecube",
+        "majora",
+        "loses modul",
+        "ohne ovp"
+      ],
+      "criteria": "3DS PAL DE, CIB, guter Zustand"
+    },
+    {
+      "id": "3ds_zelda_mm",
+      "title": "Zelda: Majora's Mask 3D (3DS, CIB)",
+      "group": "game_ds_3ds",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "3ds",
+        "nintendo"
+      ],
+      "max_price": 14.0,
+      "market_ref": "~30–40 €",
+      "match_phrases": [
+        "majora's mask 3d",
+        "majoras mask 3d",
+        "majora's mask 3ds",
+        "majoras mask 3ds"
+      ],
+      "exclude_any": [
+        "n64",
+        "gamecube",
+        "ocarina",
+        "loses modul",
+        "ohne ovp"
+      ],
+      "criteria": "3DS PAL DE, CIB, guter Zustand"
+    },
+    {
+      "id": "3ds_layton_pw",
+      "title": "Professor Layton vs. Phoenix Wright (3DS, CIB)",
+      "group": "game_ds_3ds",
+      "format_mode": "game_cib",
+      "platform_tokens": [
+        "3ds",
+        "nintendo"
+      ],
+      "max_price": 35.0,
+      "market_ref": "~80–115 €",
+      "match_phrases": [
+        "layton vs",
+        "layton vs.",
+        "phoenix wright 3ds"
+      ],
+      "exclude_any": [
+        "loses modul",
+        "ohne ovp"
+      ],
+      "criteria": "3DS PAL DE, Original, CIB, guter Zustand"
+    }
+  ]
+}

@@ -31,10 +31,11 @@ logger = logging.getLogger(__name__)
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
-app = FastAPI(title="Deal-Radar", version="0.6.0")
+app = FastAPI(title="Deal-Radar", version="0.7.0")
 
 CATEGORY_LABELS: dict[str, str] = {
     "all": "Alle",
+    "wishlist": "Wishlist",
     "pokemon_tech": "Pokémon Tech",
     "pokemon": "Pokémon",
     "gaming": "Gaming",
@@ -53,6 +54,7 @@ CATEGORY_LABELS: dict[str, str] = {
 
 CATEGORY_TAB_ORDER: tuple[str, ...] = (
     "all",
+    "wishlist",
     "pokemon_tech",
     "pokemon",
     "gaming",
@@ -209,9 +211,6 @@ def _build_category_tabs(
     ]
 
 
-# ------------------------------------------------------------------
-# View 1: Live-Deals (AT/EU Kleinanzeigen: Willhaben & Vinted)
-# ------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 def live_deals_view(
     request: Request,
@@ -324,9 +323,6 @@ def live_deals_view(
     return templates.TemplateResponse(request=request, name="deals.html", context=ctx)
 
 
-# ------------------------------------------------------------------
-# View 2: Japan Import Radar (ZenMarket: Yahoo! Auctions, Mercari, Flea)
-# ------------------------------------------------------------------
 @app.get("/japan", response_class=HTMLResponse)
 def japan_view(
     request: Request,
@@ -389,7 +385,6 @@ def japan_view(
 
     raw_listings = list(db.scalars(stmt.limit(180)))
 
-    # Optionaler System-Filter (3ds, ds_gba, gamecube, vita, club_nintendo)
     if system_q and system_q != "all":
         sys_map = {
             "3ds": "3DS / 2DS",
@@ -414,7 +409,6 @@ def japan_view(
     else:
         listings = raw_listings
 
-    # Sub-Tab Zaehler
     cnt_stmt = (
         select(SearchProfile.category, func.count(Listing.id))
         .join(Listing, Listing.profile_id == SearchProfile.id)
@@ -454,9 +448,6 @@ def japan_view(
     return templates.TemplateResponse(request=request, name="japan.html", context=ctx)
 
 
-# ------------------------------------------------------------------
-# View 3: Auktionen & Liquidierungen (AT / DE)
-# ------------------------------------------------------------------
 @app.get("/auctions", response_class=HTMLResponse)
 def auctions_view(
     request: Request,
@@ -580,9 +571,6 @@ def update_listing_status(
     )
 
 
-# ------------------------------------------------------------------
-# View 4: Markt & Verkaufte Deals
-# ------------------------------------------------------------------
 @app.get("/market", response_class=HTMLResponse)
 def market_view(
     request: Request,
@@ -687,9 +675,6 @@ def load_archive_partial(
     )
 
 
-# ------------------------------------------------------------------
-# View 5: Preis-Historie
-# ------------------------------------------------------------------
 @app.get("/history", response_class=HTMLResponse)
 def price_history_view(
     request: Request,
@@ -746,9 +731,6 @@ def price_history_view(
     return templates.TemplateResponse(request=request, name="history.html", context=ctx)
 
 
-# ------------------------------------------------------------------
-# View 6: Watchlists & System
-# ------------------------------------------------------------------
 @app.get("/watchlists", response_class=HTMLResponse)
 def watchlists_view(
     request: Request,

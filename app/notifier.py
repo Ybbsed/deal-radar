@@ -12,6 +12,7 @@ from app.adapters.zenmarket_adapter import parse_japan_listing_meta
 from app.config import get_settings
 from app.models import Listing, SearchProfile
 from app.scoring import ScoreResult
+from app.wishlist_sniper import WishlistMatch
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,11 @@ def _format_remaining(ends_at: datetime | None) -> str:
 
 class DiscordNotifier:
     """
-    Sendet Deal-, Price-Drop-, Auktions-, Japan-Import- und Gemini-kuratierte SUPER-HOT-Alerts an Discord.
+    Discord Routing (umgebaut):
+    - Kategorie-Channels: normale Deals, Auktionen, Japan
+    - Alter Score>=80 Top-Deals-Spam: TOT (abgeschaltet!)
+    - DISCORD_WEBHOOK_TOP_DEALS (alter #top-deals Channel) -> Gemini SUPER-HOT Deals
+    - DISCORD_WEBHOOK_SUPER_HOT (alter #super-hot Channel) -> EXKLUSIV brutale Wishlist-Sniper-Treffer!
     """
 
     def __init__(self, timeout_sec: float = 10.0, max_retries: int = 3):
@@ -58,6 +63,51 @@ class DiscordNotifier:
             return fallback_val.strip(), fallback_key
 
         return None, profile.discord_webhook_env_key or fallback_key
+
+    def notify_wishlist_hit(
+        self,
+        profile: SearchProfile,
+        listing: Listing,
+        match: WishlistMatch,
+        *,
+        ai_note: str | None = None,
+        old_price: float | None = None,
+    ) -> str | None:
+        """
+        Sendet verifizierte BRUTALE Wishlist-Treffer EXKLUSIV in DISCORD_WEBHOOK_SUPER_HOT
+        (dein alter #super-hot VIP-Channel -> jetzt deine Sofort-Kaufen Liste!).
+        """
+        price_val = f"**{listing.price:.2f} €**"
+        if old_price is not None and old_price > listing.price:
+            price_val = f"~~{old_price:.2f} €~~ → **{listing.price:.2f} €**"
+
+        limit_line = f"≤ {match.limit_eur:.0f} €"
+        if match.market_ref:
+            limit_line += f"\n(Markt: {match.market_ref})"
+
+        fields = [
+            {"name": "💰 Preis", "value": price_val, "inline": True},
+            {"name": "🎯 Dein Brutal-Limit", "value": limit_line, "inline": True},
+            {"name": "📦 Format / Plattform", "value": f"{match.matched_format}\n{listing.platform.title()} · {listing.location or 'AT'}", "inline": True},
+            {"name": "📝 Inserat-Titel", "value": listing.title[:220], "inline": False},
+        ]
+        if ai_note:
+            fields.append({"name": "✅ Gemini Sniper-Check", "value": ai_note[:240], "inline": False})
+
+        embed: dict[str, Any] = {
+            "title": f"🎯 SOFORT-KAUFEN TREFFER: {match.item_title[:165]}",
+            "url": listing.url,
+            "color": 0xEAB308,  # Gold/VIP
+            "fields": fields,
+            "footer": {"text": f"WISHLIST SNIPER | {match.group} | Quelle: {profile.name}"},
+        }
+        if listing.description_short:
+            embed["description"] = listing.description_short[:260]
+        if listing.image_url:
+            embed["thumbnail"] = {"url": listing.image_url}
+
+        wishlist_url = self.settings.discord_webhook_super_hot
+        return self._dispatch(wishlist_url, "DISCORD_WEBHOOK_SUPER_HOT [WISHLIST-SNIPER]", embed) or "wishlist_alert_sent"
 
     def notify_japan_deal(
         self,
@@ -178,13 +228,8 @@ class DiscordNotifier:
         if cat_url:
             sent_urls.add(cat_url)
 
-        if listing.deal_score >= self.settings.discord_top_deal_score:
-            top_url = self.settings.discord_webhook_top_deals
-            if not top_url or top_url not in sent_urls:
-                self._dispatch(top_url, "DISCORD_WEBHOOK_TOP_DEALS", embed)
-                if top_url:
-                    sent_urls.add(top_url)
-
+        # Alter Score>=80 Top-Deals-Spam ist TOT!
+        # Stattdessen routet Gemini SUPER-HOT jetzt auf DISCORD_WEBHOOK_TOP_DEALS!
         if is_super_hot:
             self._send_super_hot(
                 profile=profile,
@@ -245,12 +290,6 @@ class DiscordNotifier:
         if cat_url:
             sent_urls.add(cat_url)
 
-        if is_ending_soon and listing.deal_score >= self.settings.discord_top_deal_score:
-            top_url = self.settings.discord_webhook_top_deals
-            if top_url and top_url not in sent_urls:
-                self._dispatch(top_url, "DISCORD_WEBHOOK_TOP_DEALS", embed)
-                sent_urls.add(top_url)
-
         if is_super_hot:
             self._send_super_hot(
                 profile=profile,
@@ -273,7 +312,11 @@ class DiscordNotifier:
         japan_meta: dict[str, Any] | None = None,
         translated_title: str | None = None,
     ) -> str | None:
-        hot_url = self.settings.discord_webhook_super_hot
+        """
+        UMGEBAUT: Gemini-kuratierte SUPER-HOT Deals gehen jetzt an DISCORD_WEBHOOK_TOP_DEALS
+        (dein alter #top-deals Channel — der alte Score>=80 Top-Deals Spam ist tot!).
+        """
+        hot_url = self.settings.discord_webhook_top_deals
         if hot_url and hot_url in sent_urls:
             return None
 
@@ -318,7 +361,7 @@ class DiscordNotifier:
         if listing.image_url:
             embed["thumbnail"] = {"url": listing.image_url}
 
-        return self._dispatch(hot_url, "DISCORD_WEBHOOK_SUPER_HOT", embed)
+        return self._dispatch(hot_url, "DISCORD_WEBHOOK_TOP_DEALS [SUPER-HOT]", embed)
 
     def notify_price_drop(
         self,
